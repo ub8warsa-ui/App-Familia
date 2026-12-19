@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* Colores de la app: cámbialos aquí y se aplican en todas las pantallas */
+@theme {
+  --color-bg: #f4f5f7;
+  --color-ink: #1b1f2a;
+  --color-muted: #5b6272;
+  --color-line: #e6e8ec;
+  --color-mama: #2f6fdb;
+  --color-mama-soft: #dce7fa;
+  --color-mama-ink: #1f4fa8;
+  --color-papa: #d9692a;
+  --color-papa-soft: #fbe3d3;
+  --color-papa-ink: #b4531c;
+  --color-pet: #2e9e6b;
+  --color-pet-soft: #e7f5ee;
+  --color-pet-ink: #1f7a52;
+  --color-alert-soft: #fdecea;
+  --color-alert-ink: #8e2a1e;
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
