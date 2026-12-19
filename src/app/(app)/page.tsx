@@ -13,7 +13,7 @@ import { supabase } from "@/lib/supabase";
 import type { Expense, FamilyEvent, HealthRecord, Task } from "@/lib/types";
 
 export default function HoyPage() {
-  const { family, me, members, children, userId, changes, guardian, nameOf } = useFamily();
+  const { family, me, members, children, pets, userId, changes, guardian, nameOf, access, isParent } = useFamily();
   const [events, setEvents] = useState<FamilyEvent[] | null>(null);
   const [nextMedical, setNextMedical] = useState<FamilyEvent | null>(null);
   const [pendingExpenses, setPendingExpenses] = useState<Expense[]>([]);
@@ -40,16 +40,17 @@ export default function HoyPage() {
       .from("events").select("*").eq("family_id", fid).eq("category", "medico").gte("date", todayKey)
       .order("date").order("time", { nullsFirst: true }).limit(1)
       .then(({ data }) => setNextMedical((data?.[0] as FamilyEvent) ?? null));
-    supabase
-      .from("expenses").select("*").eq("family_id", fid).eq("status", "pending").neq("created_by", userId)
-      .then(({ data }) => setPendingExpenses((data ?? []) as Expense[]));
-    supabase
+    if (access === "full")
+      supabase
+        .from("expenses").select("*").eq("family_id", fid).eq("status", "pending").neq("created_by", userId)
+        .then(({ data }) => setPendingExpenses((data ?? []) as Expense[]));
+    if (access === "full" || access === "care") supabase
       .from("health_records").select("*").eq("family_id", fid).eq("kind", "medicacion")
       .or(`end_date.is.null,end_date.gte.${todayKey}`)
       .then(({ data }) => setMeds(((data ?? []) as HealthRecord[]).filter((m) => !m.date || m.date <= todayKey)));
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadTasks();
-  }, [family.id, userId, todayKey, loadTasks]);
+  }, [family.id, userId, todayKey, loadTasks, access]);
 
   const childName = (id: string | null) => children.find((c) => c.id === id)?.name;
   const kidsLabel =
@@ -67,7 +68,26 @@ export default function HoyPage() {
     pickupWhen = `${relativeDay(handover.date)}${family.handover_time ? `, ${family.handover_time}` : ""} · cambio de casa`;
   }
 
-  const pendingChanges = changes.filter((c) => c.status === "pending" && c.requested_by !== userId);
+  const pendingChanges = isParent ? changes.filter((c) => c.status === "pending" && c.requested_by !== userId) : [];
+  const ownerName = (m: HealthRecord) => childName(m.child_id) ?? pets.find((p) => p.id === m.pet_id)?.name ?? "";
+  const ownerHref = (m: HealthRecord) => (m.pet_id ? `/mascota?id=${m.pet_id}` : `/ficha?id=${m.child_id}`);
+
+  if (access === "pets")
+    return (
+      <>
+        <h1 className="text-[26px] font-extrabold tracking-tight">Hola, {me.display_name}</h1>
+        <Card className="flex flex-col gap-2">
+          <h2 className="text-base font-extrabold">Mascotas</h2>
+          {pets.length === 0 ? <Empty>No hay mascotas todavía.</Empty> : pets.map((p) => (
+            <Link key={p.id} href={`/mascota?id=${p.id}`} className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3">
+              <Avatar name={p.name} tone="pet" size={44} />
+              <span className="flex-1 font-extrabold">{p.name}</span>
+              <span className="text-muted" aria-hidden="true">›</span>
+            </Link>
+          ))}
+        </Card>
+      </>
+    );
   const pack = tasks.filter((x) => x.kind === "pack");
   const todo = tasks.filter((x) => x.kind === "task");
 
@@ -169,11 +189,11 @@ export default function HoyPage() {
         <Card className="flex flex-col gap-1">
           <h2 className="mb-1 text-base font-extrabold">Medicación en curso</h2>
           {meds.map((m) => (
-            <Link key={m.id} href={`/ficha?id=${m.child_id}`} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
+            <Link key={m.id} href={ownerHref(m)} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#C0392B]" />
               <div className="min-w-0">
                 <p className="text-sm font-bold">
-                  {childName(m.child_id)} · {m.title}
+                  {ownerName(m)} · {m.title}
                 </p>
                 <p className="text-xs text-muted">{[m.dose, m.schedule, m.end_date && `hasta ${fmt(fromIso(m.end_date), { day: "numeric", month: "short" })}`].filter(Boolean).join(" · ")}</p>
               </div>
@@ -224,7 +244,7 @@ export default function HoyPage() {
         <TaskList kind="task" tasks={todo} onChange={loadTasks} placeholder="Ej. Firmar autorización excursión" />
       </Card>
 
-      {members.length === 1 && <InviteCard />}
+      {members.length === 1 && isParent && <InviteCard />}
     </>
   );
 }

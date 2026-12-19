@@ -1,20 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { ChildSheet } from "@/components/ChildSheet";
 import { useFamily } from "@/components/FamilyProvider";
 import { InviteCard } from "@/components/InviteCard";
-import { Avatar, Button, Card, Empty, ErrorText, Field, Input, PageHeader, Sheet, roleLabel } from "@/components/ui";
+import { PetSheet } from "@/components/PetSheet";
+import { Avatar, Button, Card, Empty, ErrorText, Field, PageHeader, Select, Sheet, roleLabel } from "@/components/ui";
 import { ageFrom } from "@/lib/dates";
 import { errorMessage, supabase } from "@/lib/supabase";
-import type { Pet } from "@/lib/types";
+import type { Access, Member } from "@/lib/types";
 
-type Editing = { kind: "child" } | { kind: "pet"; item?: Pet } | null;
+const ACCESS_LEVELS: { value: Access; label: string; help: string }[] = [
+  { value: "full", label: "Todo", help: "Calendario, fichas, gastos y mensajes. Para los padres." },
+  { value: "care", label: "Cuidador", help: "Calendario, tareas y fichas de salud. Sin gastos ni mensajes." },
+  { value: "calendar", label: "Solo calendario", help: "Ve el calendario, las recogidas y las tareas." },
+  { value: "pets", label: "Solo mascotas", help: "Ve únicamente las fichas de las mascotas." },
+];
+const accessLabel = (a: Access) => ACCESS_LEVELS.find((x) => x.value === a)?.label ?? a;
 
 export default function FamiliaPage() {
-  const { family, members, children, pets, userId } = useFamily();
-  const [editing, setEditing] = useState<Editing>(null);
+  const { family, members, children, pets, userId, access, isParent } = useFamily();
+  const [sheet, setSheet] = useState<"child" | "pet" | null>(null);
+  const [member, setMember] = useState<Member | null>(null);
+  const canSeeProfiles = access === "full" || access === "care";
 
   return (
     <>
@@ -27,99 +36,99 @@ export default function FamiliaPage() {
         }
       />
 
-      <Card className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold">Hijos</h2>
-          <button onClick={() => setEditing({ kind: "child" })} className="py-2 text-[13px] font-bold text-mama">
-            + Añadir
-          </button>
-        </div>
-        {children.length === 0 && <Empty>Todavía no has añadido a ningún hijo.</Empty>}
-        {children.map((c, i) => {
-          const age = ageFrom(c.birthdate);
-          return (
-            <Link
-              key={c.id}
-              href={`/ficha?id=${c.id}`}
-              className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3 text-left"
-            >
-              <Avatar name={c.name} tone={i % 2 === 0 ? "mama" : "papa"} size={44} />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-extrabold">{c.name}</p>
-                <p className="text-xs text-muted">{age !== null ? `${age} años` : "Sin fecha de nacimiento"}</p>
-                {c.allergies && (
-                  <p className="mt-1 inline-block rounded-lg bg-alert-soft px-2 py-0.5 text-xs font-bold text-alert-ink">⚠ {c.allergies}</p>
-                )}
-              </div>
-              <span className="text-muted" aria-hidden="true">›</span>
-            </Link>
-          );
-        })}
-      </Card>
+      {access !== "pets" && (
+        <Card className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold">Hijos</h2>
+            {canSeeProfiles && <button onClick={() => setSheet("child")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>}
+          </div>
+          {children.length === 0 && <Empty>Todavía no hay ningún hijo añadido.</Empty>}
+          {children.map((c, i) => {
+            const age = ageFrom(c.birthdate);
+            const body = (
+              <>
+                <Avatar name={c.name} tone={i % 2 === 0 ? "mama" : "papa"} size={44} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-extrabold">{c.name}</p>
+                  <p className="text-xs text-muted">{age !== null ? `${age} años` : "Sin fecha de nacimiento"}</p>
+                  {c.allergies && <p className="mt-1 inline-block rounded-lg bg-alert-soft px-2 py-0.5 text-xs font-bold text-alert-ink">⚠ {c.allergies}</p>}
+                </div>
+              </>
+            );
+            return canSeeProfiles ? (
+              <Link key={c.id} href={`/ficha?id=${c.id}`} className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3">
+                {body}
+                <span className="text-muted" aria-hidden="true">›</span>
+              </Link>
+            ) : (
+              <div key={c.id} className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3">{body}</div>
+            );
+          })}
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold">Mascotas</h2>
-          <button onClick={() => setEditing({ kind: "pet" })} className="py-2 text-[13px] font-bold text-mama">
-            + Añadir
-          </button>
+          <button onClick={() => setSheet("pet")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>
         </div>
         {pets.length === 0 && <Empty>Sin mascotas por ahora.</Empty>}
         {pets.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => setEditing({ kind: "pet", item: p })}
-            className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3 text-left"
-          >
+          <Link key={p.id} href={`/mascota?id=${p.id}`} className="flex items-center gap-3 border-t border-[#EEF0F3] pt-3">
             <Avatar name={p.name} tone="pet" size={44} />
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-extrabold">{p.name}</p>
               <p className="text-xs text-muted">{p.kind || "Mascota"}</p>
             </div>
             <span className="text-muted" aria-hidden="true">›</span>
-          </button>
+          </Link>
         ))}
       </Card>
 
       <Card className="flex flex-col">
-        <h2 className="mb-1.5 text-base font-extrabold">Personas en la familia</h2>
-        {members.map((m) => (
-          <div key={m.user_id} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2.5">
-            <Avatar name={m.display_name} tone={m.role === "mama" ? "mama" : m.role === "papa" ? "papa" : "purple"} />
-            <div className="min-w-0">
-              <p className="text-sm font-bold">
-                {m.display_name}
-                {m.user_id === userId ? " (tú)" : ""}
-              </p>
-              <p className="text-xs text-muted first-letter:uppercase">{roleLabel[m.role]}</p>
-            </div>
-          </div>
-        ))}
+        <h2 className="text-base font-extrabold">Personas en la familia</h2>
+        {isParent && <p className="mb-1 text-xs text-muted">Toca a alguien para decidir qué puede ver.</p>}
+        {members.map((m) => {
+          const editable = isParent && m.user_id !== userId;
+          const body = (
+            <>
+              <Avatar name={m.display_name} tone={m.role === "mama" ? "mama" : m.role === "papa" ? "papa" : "purple"} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">{m.display_name}{m.user_id === userId ? " (tú)" : ""}</p>
+                <p className="text-xs text-muted">{roleLabel[m.role].replace(/^./, (c) => c.toUpperCase())} · Ve: {accessLabel(m.access)}</p>
+              </div>
+            </>
+          );
+          return editable ? (
+            <button key={m.user_id} onClick={() => setMember(m)} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2.5 text-left">
+              {body}
+              <span className="text-muted" aria-hidden="true">›</span>
+            </button>
+          ) : (
+            <div key={m.user_id} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2.5">{body}</div>
+          );
+        })}
       </Card>
 
-      <InviteCard />
+      {isParent && <InviteCard />}
 
-      {editing?.kind === "child" && <ChildSheet onClose={() => setEditing(null)} />}
-      {editing?.kind === "pet" && <PetSheet item={editing.item} onClose={() => setEditing(null)} />}
+      {sheet === "child" && <ChildSheet onClose={() => setSheet(null)} />}
+      {sheet === "pet" && <PetSheet onClose={() => setSheet(null)} />}
+      {member && <MemberSheet member={member} onClose={() => setMember(null)} />}
     </>
   );
 }
 
-function PetSheet({ item, onClose }: { item?: Pet; onClose: () => void }) {
+function MemberSheet({ member, onClose }: { member: Member; onClose: () => void }) {
   const { family, reload } = useFamily();
-  const [name, setName] = useState(item?.name ?? "");
-  const [kind, setKind] = useState(item?.kind ?? "");
-  const [notes, setNotes] = useState(item?.notes ?? "");
+  const [access, setAccess] = useState<Access>(member.access);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isGuardian = member.role !== "otro";
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
+  async function save() {
     setBusy(true);
-    const row = { name, kind: kind || null, notes: notes || null };
-    const { error } = item
-      ? await supabase.from("pets").update(row).eq("id", item.id)
-      : await supabase.from("pets").insert({ ...row, family_id: family.id });
+    const { error } = await supabase.from("family_members").update({ access }).eq("family_id", family.id).eq("user_id", member.user_id);
     setBusy(false);
     if (error) return setError(errorMessage(error));
     await reload();
@@ -127,28 +136,29 @@ function PetSheet({ item, onClose }: { item?: Pet; onClose: () => void }) {
   }
 
   async function remove() {
-    if (!item || !confirm(`¿Borrar a ${item.name}?`)) return;
-    await supabase.from("pets").delete().eq("id", item.id);
+    if (!confirm(`¿Quitar a ${member.display_name} de la familia? Dejará de ver todos los datos.`)) return;
+    const { error } = await supabase.from("family_members").delete().eq("family_id", family.id).eq("user_id", member.user_id);
+    if (error) return setError(errorMessage(error));
     await reload();
     onClose();
   }
 
   return (
-    <Sheet title={item ? item.name : "Añadir mascota"} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <Field label="Nombre">
-          <Input required value={name} onChange={(e) => setName(e.target.value)} />
+    <Sheet title={member.display_name} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <Field label="¿Qué puede ver?">
+          <Select value={access} onChange={(e) => setAccess(e.target.value as Access)}>
+            {ACCESS_LEVELS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+          </Select>
         </Field>
-        <Field label="¿Qué animal es?">
-          <Input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="Ej. Perro, gata…" />
-        </Field>
-        <Field label="Notas: veterinario, comida, vacunas… (opcional)">
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
+        <p className="-mt-2 text-xs text-muted">{ACCESS_LEVELS.find((a) => a.value === access)?.help}</p>
+        {isGuardian && access !== "full" && (
+          <p className="rounded-xl bg-papa-soft px-3 py-2 text-xs font-semibold text-papa-ink">Ojo: es {roleLabel[member.role]}. Con menos acceso no podrá aprobar gastos ni cambios.</p>
+        )}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
-        {item && <Button type="button" variant="danger" onClick={remove}>Borrar</Button>}
-      </form>
+        <Button onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
+        <Button variant="danger" onClick={remove}>Quitar de la familia</Button>
+      </div>
     </Sheet>
   );
 }

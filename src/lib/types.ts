@@ -13,6 +13,7 @@ export type Family = {
   handover_time: string | null;
   region: string | null;
   join_code: string;
+  expense_split_mama: number;
 };
 
 export type Member = {
@@ -20,7 +21,11 @@ export type Member = {
   user_id: string;
   display_name: string;
   role: Role;
+  access: Access;
 };
+
+/** full = todo · care = calendario y fichas · calendar = solo calendario · pets = solo mascotas */
+export type Access = "full" | "care" | "calendar" | "pets";
 
 export type Child = {
   id: string;
@@ -46,6 +51,12 @@ export type Pet = {
   name: string;
   kind: string | null;
   notes: string | null;
+  birthdate: string | null;
+  chip: string | null;
+  vet: string | null;
+  vet_phone: string | null;
+  food: string | null;
+  keeper: "children" | Guardian;
 };
 
 export type EventCategory = "general" | "medico" | "colegio" | "extraescolar" | "cumple" | "recogida" | "vacaciones";
@@ -73,7 +84,13 @@ export type Expense = {
   date: string;
   status: "pending" | "approved" | "rejected";
   created_by: string;
+  category: ExpenseCategory;
+  receipt_path: string | null;
+  split_mama: number | null;
+  is_settlement: boolean;
 };
+
+export type ExpenseCategory = "ropa" | "colegio" | "comedor" | "extraescolares" | "salud" | "ocio" | "mascotas" | "otros";
 
 export type CustodyChange = {
   id: string;
@@ -100,8 +117,9 @@ export type Task = {
 export type HealthRecord = {
   id: string;
   family_id: string;
-  child_id: string;
-  kind: "vacuna" | "medicacion" | "consulta";
+  child_id: string | null;
+  pet_id: string | null;
+  kind: "vacuna" | "medicacion" | "consulta" | "desparasitacion";
   title: string;
   date: string | null;
   end_date: string | null;
@@ -114,9 +132,18 @@ export type DocumentRow = {
   id: string;
   family_id: string;
   child_id: string | null;
+  pet_id: string | null;
   title: string;
   path: string;
   mime: string | null;
   size: number | null;
+  created_at: string;
+};
+
+export type Message = {
+  id: string;
+  family_id: string;
+  sender: string;
+  body: string;
   created_at: string;
 };

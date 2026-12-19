@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { ChildSheet } from "@/components/ChildSheet";
 import { useFamily } from "@/components/FamilyProvider";
-import { Avatar, Button, Card, Empty, ErrorText, Field, Input, Sheet } from "@/components/ui";
+import { DocSheet, HealthSheet } from "@/components/HealthSheets";
+import { InfoGrid, RecordRow, SectionHead } from "@/components/ProfileParts";
+import { Avatar, Card, Empty } from "@/components/ui";
 import { ageFrom, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
-import { errorMessage, supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import type { DocumentRow, FamilyEvent, HealthRecord } from "@/lib/types";
 
 export default function FichaPage() {
@@ -198,180 +200,12 @@ function Ficha() {
 
       {sheet === "edit" && <ChildSheet item={child} onClose={() => setSheet(null)} onDeleted={() => router.replace("/familia")} />}
       {(sheet === "vacuna" || sheet === "medicacion") && (
-        <HealthSheet kind={sheet} childId={child.id} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
+        <HealthSheet kind={sheet} owner={{ childId: child.id }} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
       )}
       {sheet === "doc" && (
-        <DocSheet childId={child.id} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
+        <DocSheet owner={{ childId: child.id }} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
       )}
     </>
   );
 }
 
-function SectionHead({ title, onAdd, addLabel = "+ Añadir" }: { title: string; onAdd: () => void; addLabel?: string }) {
-  return (
-    <div className="mb-1 flex items-center justify-between">
-      <h2 className="text-base font-extrabold">{title}</h2>
-      <button onClick={onAdd} className="py-2 text-[13px] font-bold text-mama">{addLabel}</button>
-    </div>
-  );
-}
-
-function RecordRow({ children, onRemove }: { children: ReactNode; onRemove: () => void }) {
-  return (
-    <div className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
-      <div className="min-w-0 flex-1">{children}</div>
-      <button onClick={onRemove} aria-label="Borrar" className="h-11 w-8 shrink-0 text-lg text-muted">×</button>
-    </div>
-  );
-}
-
-function InfoGrid({ items, onEmpty }: { items: [string, ReactNode][]; onEmpty: () => void }) {
-  const filled = items.filter(([, v]) => v);
-  if (filled.length === 0)
-    return (
-      <button onClick={onEmpty} className="self-start text-sm font-semibold text-mama">
-        + Completar estos datos
-      </button>
-    );
-  return (
-    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[13px]">
-      {filled.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-xs text-muted">{label}</dt>
-          <dd className="font-bold break-words">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function HealthSheet({ kind, childId, familyId, onClose, onSaved }: { kind: "vacuna" | "medicacion"; childId: string; familyId: string; onClose: () => void; onSaved: () => void }) {
-  const isMed = kind === "medicacion";
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(isMed ? iso(today()) : "");
-  const [endDate, setEndDate] = useState("");
-  const [dose, setDose] = useState("");
-  const [schedule, setSchedule] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    const { error } = await supabase.from("health_records").insert({
-      family_id: familyId,
-      child_id: childId,
-      kind,
-      title,
-      date: date || null,
-      end_date: endDate || null,
-      dose: dose || null,
-      schedule: schedule || null,
-      notes: notes || null,
-    });
-    setBusy(false);
-    if (error) return setError(errorMessage(error));
-    onSaved();
-  }
-
-  return (
-    <Sheet title={isMed ? "Añadir medicación" : "Añadir vacuna"} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <Field label={isMed ? "Medicamento" : "Vacuna"}>
-          <Input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={isMed ? "Ej. Apiretal" : "Ej. Triple vírica (2ª dosis)"} />
-        </Field>
-        {isMed ? (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Dosis">
-                <Input value={dose} onChange={(e) => setDose(e.target.value)} placeholder="Ej. 5 ml" />
-              </Field>
-              <Field label="Cada cuánto">
-                <Input value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="Ej. cada 8 h" />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Desde">
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              </Field>
-              <Field label="Hasta (vacío = sin fin)">
-                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-              </Field>
-            </div>
-            <p className="-mt-2 text-xs text-muted">Copia la dosis de la receta o del prospecto. Mientras esté en curso, aparecerá en la pantalla Hoy.</p>
-          </>
-        ) : (
-          <Field label="Fecha">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-        )}
-        <Field label="Notas (opcional)">
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={isMed ? "Ej. con comida" : "Ej. lote, centro de salud…"} />
-        </Field>
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
-      </form>
-    </Sheet>
-  );
-}
-
-const MAX_MB = 10;
-
-function DocSheet({ childId, familyId, onClose, onSaved }: { childId: string; familyId: string; onClose: () => void; onSaved: () => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    if (!file) return setError("Elige un archivo.");
-    if (file.size > MAX_MB * 1024 * 1024) return setError(`El archivo pesa más de ${MAX_MB} MB.`);
-    setBusy(true);
-    setError(null);
-    const safe = file.name.normalize("NFD").replace(/[^\w.-]+/g, "_");
-    const path = `${familyId}/${childId}/${crypto.randomUUID()}-${safe}`;
-    const up = await supabase.storage.from("documents").upload(path, file, { contentType: file.type || undefined });
-    if (up.error) {
-      setBusy(false);
-      return setError(errorMessage(up.error));
-    }
-    const { error } = await supabase.from("documents").insert({
-      family_id: familyId,
-      child_id: childId,
-      title: title || file.name,
-      path,
-      mime: file.type || null,
-      size: file.size,
-    });
-    setBusy(false);
-    if (error) return setError(errorMessage(error));
-    onSaved();
-  }
-
-  return (
-    <Sheet title="Subir documento" onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <Field label="Archivo (foto o PDF)">
-          <input
-            type="file"
-            accept="image/*,application/pdf"
-            onChange={(e) => {
-              const f = e.target.files?.[0] ?? null;
-              setFile(f);
-              if (f && !title) setTitle(f.name.replace(/\.[^.]+$/, ""));
-            }}
-            className="text-sm file:mr-3 file:h-10 file:rounded-xl file:border-0 file:bg-ink file:px-4 file:font-bold file:text-white"
-          />
-        </Field>
-        <Field label="Nombre">
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Tarjeta sanitaria" />
-        </Field>
-        <p className="text-xs text-muted">Solo lo verán las personas de tu familia en la app. Máximo {MAX_MB} MB.</p>
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy || !file}>{busy ? "Subiendo…" : "Subir"}</Button>
-      </form>
-    </Sheet>
-  );
-}

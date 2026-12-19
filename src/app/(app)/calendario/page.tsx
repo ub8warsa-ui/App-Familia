@@ -13,7 +13,7 @@ import type { CustodyChange, EventCategory, FamilyEvent, Guardian } from "@/lib/
 const shortDate = (s: string) => fmt(fromIso(s), { day: "numeric", month: "short" });
 
 export default function CalendarioPage() {
-  const { family, children, changes, guardian, nameOf, userId, members, reload } = useFamily();
+  const { family, children, changes, guardian, nameOf, userId, members, reload, isParent } = useFamily();
   const t = today();
   const [month, setMonth] = useState(new Date(t.getFullYear(), t.getMonth(), 1));
   const [selected, setSelected] = useState(iso(t));
@@ -109,7 +109,7 @@ export default function CalendarioPage() {
               </p>
               {c.reason && <p className="text-xs text-muted">{c.reason}</p>}
             </div>
-            {mine ? (
+            {!isParent ? null : mine ? (
               <Button variant="secondary" onClick={() => cancelChange(c)}>Anular propuesta</Button>
             ) : (
               <div className="flex gap-2">
@@ -221,9 +221,11 @@ export default function CalendarioPage() {
         <Card className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-extrabold">Cambios y vacaciones</h2>
-            <button onClick={() => setSheet("change")} className="py-2 text-[13px] font-bold text-mama">
-              + Pedir cambio
-            </button>
+            {isParent && (
+              <button onClick={() => setSheet("change")} className="py-2 text-[13px] font-bold text-mama">
+                + Pedir cambio
+              </button>
+            )}
           </div>
           {upcomingChanges.length === 0 ? (
             <Empty>Sin cambios sobre el calendario habitual.</Empty>
@@ -237,9 +239,11 @@ export default function CalendarioPage() {
                   </p>
                   {c.reason && <p className="text-xs text-muted">{c.reason}</p>}
                 </div>
-                <button onClick={() => cancelChange(c)} aria-label="Anular cambio" className="h-11 w-11 text-lg text-muted">
-                  ×
-                </button>
+                {isParent && (
+                  <button onClick={() => cancelChange(c)} aria-label="Anular cambio" className="h-11 w-11 text-lg text-muted">
+                    ×
+                  </button>
+                )}
               </div>
             ))
           )}

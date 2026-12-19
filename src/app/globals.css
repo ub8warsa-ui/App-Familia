@@ -25,3 +25,7 @@ body {
   color: var(--color-ink);
   -webkit-tap-highlight-color: transparent;
 }
+
+@media print {
+  body { background: white; }
+}

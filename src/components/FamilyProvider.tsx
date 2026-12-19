@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { guardianOn } from "@/lib/custody";
-import type { Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
+import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
 
 type FamilyState = {
   session: Session;
@@ -13,6 +13,10 @@ type FamilyState = {
   family: Family;
   members: Member[];
   me: Member;
+  /** Nivel de acceso de quien usa la app */
+  access: Access;
+  /** Mamá o papá con acceso completo */
+  isParent: boolean;
   children: Child[];
   pets: Pet[];
   changes: CustodyChange[];
@@ -73,12 +77,15 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const family = fam.data as Family;
     const changes = (chg.data ?? []) as CustodyChange[];
     const labels = { mama: "mamá", papa: "papá" } as const;
+    const me = members.find((m) => m.user_id === userId)!;
     setState({
       session,
       userId,
       family,
       members,
-      me: members.find((m) => m.user_id === userId)!,
+      me,
+      access: me.access ?? "full",
+      isParent: me.role !== "otro" && (me.access ?? "full") === "full",
       children: (kids.data ?? []) as Child[],
       pets: (pets.data ?? []) as Pet[],
       changes,
