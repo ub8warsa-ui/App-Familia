@@ -14,7 +14,18 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
+// Clave de servidor: primero las claves nuevas (SUPABASE_SECRET_KEYS, un JSON), si no la antigua
+function serverKey() {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    const first = keys.default ?? Object.values(keys)[0];
+    if (typeof first === "string" && first) return first;
+  } catch {
+    /* sin claves nuevas */
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+const SERVICE_KEY = serverKey();
 const APP_NAME = Deno.env.get("APP_NAME") ?? "App Familia";
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
