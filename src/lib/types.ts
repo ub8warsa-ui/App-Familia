@@ -145,5 +145,7 @@ export type Message = {
   family_id: string;
   sender: string;
   body: string;
+  attachment_path: string | null;
+  attachment_mime: string | null;
   created_at: string;
 };
