@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChildSheet } from "@/components/ChildSheet";
+import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { useFamily } from "@/components/FamilyProvider";
 import { InviteCard } from "@/components/InviteCard";
 import { PetSheet } from "@/components/PetSheet";
@@ -35,6 +36,8 @@ export default function FamiliaPage() {
           </Link>
         }
       />
+
+      <FamilySwitcher />
 
       {access !== "pets" && (
         <Card className="flex flex-col gap-3">

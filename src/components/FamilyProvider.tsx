@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase, supabaseReady } from "@/lib/supabase";
+import { getActiveFamily, setActiveFamily } from "@/lib/activeFamily";
 import { guardianOn } from "@/lib/custody";
 import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
 
@@ -25,6 +26,9 @@ type FamilyState = {
   /** Nombre que se muestra para mamá/papá */
   nameOf: (g: Guardian) => string;
   reload: () => Promise<void>;
+  /** Todas las familias de esta persona (para cambiar entre ellas) */
+  families: { id: string; name: string; role: Member["role"] }[];
+  switchFamily: (id: string) => void;
 };
 
 const Ctx = createContext<FamilyState | null>(null);
@@ -55,15 +59,22 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const userId = session.user.id;
     const { data: mine, error: e1 } = await supabase
       .from("family_members")
-      .select("*")
+      .select("family_id, role, created_at, families(name)")
       .eq("user_id", userId)
-      .limit(1);
+      .order("created_at");
     if (e1) return setError(e1.message);
     if (!mine || mine.length === 0) {
       router.replace("/bienvenida");
       return;
     }
-    const fid = mine[0].family_id as string;
+    const families = mine.map((m) => ({
+      id: m.family_id as string,
+      role: m.role as Member["role"],
+      name: ((m.families as unknown as { name: string } | null)?.name ?? "Familia") as string,
+    }));
+    const wanted = getActiveFamily();
+    const fid = families.some((f) => f.id === wanted) ? wanted! : families[0].id;
+    setActiveFamily(fid);
     const [fam, mem, kids, pets, chg] = await Promise.all([
       supabase.from("families").select("*").eq("id", fid).single(),
       supabase.from("family_members").select("*").eq("family_id", fid).order("created_at"),
@@ -92,6 +103,13 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       guardian: (d) => guardianOn(family, changes, d),
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,
+      families,
+      switchFamily: (id) => {
+        setActiveFamily(id);
+        // Recarga completa a propósito: así toda la app cambia de familia limpia
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = "/";
+      },
     });
   }, [router]);
 

@@ -54,10 +54,22 @@ async function membersOf(familyId: string): Promise<Member[]> {
   return (data ?? []) as Member[];
 }
 
+// Nombre de la familia, para que quien está en varias sepa de cuál es el aviso
+const familyNames = new Map<string, string>();
+async function familyName(familyId: string) {
+  if (!familyNames.has(familyId)) {
+    const { data } = await db.from("families").select("name").eq("id", familyId).single();
+    familyNames.set(familyId, data?.name ?? APP_NAME);
+  }
+  return familyNames.get(familyId)!;
+}
+
 async function sendTo(familyId: string, recipients: Member[], pref: Pref, payload: Payload) {
   const ids = recipients.filter((m) => m.notify_prefs?.[pref] !== false).map((m) => m.user_id);
   if (ids.length === 0) return 0;
-  const { data: subs } = await db.from("push_subscriptions").select("*").eq("family_id", familyId).in("user_id", ids);
+  // Los móviles son de la persona: le llegan los avisos de todas sus familias
+  const { data: subs } = await db.from("push_subscriptions").select("*").in("user_id", ids);
+  payload = { ...payload, title: `${payload.title} · ${await familyName(familyId)}` };
   let sent = 0;
   await Promise.all(
     (subs ?? []).map(async (s) => {
@@ -137,7 +149,7 @@ async function onEvent(callerId: string, type: string, id: string) {
 
   if (type === "message" && row.sender === callerId) {
     sent = await sendTo(row.family_id, others.filter((m) => m.access === "full"), "messages", {
-      title: `${caller.display_name} · ${APP_NAME}`,
+      title: caller.display_name,
       body: row.body || "📷 Foto",
       url: "/mensajes",
       tag: `msg-${row.family_id}`,

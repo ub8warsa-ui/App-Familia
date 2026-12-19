@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CustodyEditor, type CustodyDraft } from "@/components/CustodyEditor";
 import { useFamily } from "@/components/FamilyProvider";
+import { MyFamiliesCard } from "@/components/MyFamiliesCard";
 import { NotificationsCard } from "@/components/NotificationsCard";
 import { Button, Card, ErrorText, Field, Input, PageHeader } from "@/components/ui";
 import { defaultAnchor, presetFor } from "@/lib/custody";
@@ -11,7 +12,7 @@ import { today } from "@/lib/dates";
 import { errorMessage, supabase } from "@/lib/supabase";
 
 export default function AjustesPage() {
-  const { family, me, userId, reload } = useFamily();
+  const { family, me, userId, reload, isParent } = useFamily();
   const [familyName, setFamilyName] = useState(family.name);
   const [myName, setMyName] = useState(me.display_name);
   const [draft, setDraft] = useState<CustodyDraft>({
@@ -32,7 +33,7 @@ export default function AjustesPage() {
     setSaved(false);
     const none = draft.custody_type === "none";
     const [a, b] = await Promise.all([
-      supabase
+      isParent ? supabase
         .from("families")
         .update({
           name: familyName,
@@ -43,7 +44,7 @@ export default function AjustesPage() {
           handover_time: draft.handover_time,
           region: draft.region || null,
         })
-        .eq("id", family.id),
+        .eq("id", family.id) : Promise.resolve({ error: null }),
       supabase.from("family_members").update({ display_name: myName }).eq("family_id", family.id).eq("user_id", userId),
     ]);
     setBusy(false);
@@ -64,16 +65,21 @@ export default function AjustesPage() {
       />
 
       <Card className="flex flex-col gap-4">
-        <Field label="Nombre de la familia">
-          <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} />
-        </Field>
+        {isParent && (
+          <Field label="Nombre de la familia">
+            <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} />
+          </Field>
+        )}
         <Field label="Tu nombre">
           <Input value={myName} onChange={(e) => setMyName(e.target.value)} />
         </Field>
       </Card>
 
+      <MyFamiliesCard />
+
       <NotificationsCard />
 
+      {isParent && (
       <Card className="flex flex-col gap-3">
         <h2 className="text-base font-extrabold">Custodia y festivos</h2>
         <CustodyEditor value={draft} onChange={setDraft} />
@@ -81,6 +87,7 @@ export default function AjustesPage() {
           Para vacaciones o cambios de días concretos, usa «Pedir cambio» en el calendario: no hace falta cambiar el modelo.
         </p>
       </Card>
+      )}
 
       <ErrorText>{error}</ErrorText>
       {saved && <p className="text-center text-sm font-bold text-pet-ink">✓ Cambios guardados</p>}

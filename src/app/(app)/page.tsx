@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useFamily } from "@/components/FamilyProvider";
+import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { InviteCard } from "@/components/InviteCard";
+import { OtherFamilies } from "@/components/OtherFamilies";
 import { TaskList } from "@/components/TaskList";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { nextHandover } from "@/lib/custody";
@@ -105,6 +107,7 @@ export default function HoyPage() {
           </svg>
         </Link>
       </header>
+      <FamilySwitcher />
 
       {g && (
         <section className={`flex flex-col gap-3.5 rounded-[22px] p-[18px] text-white ${g === "mama" ? "bg-mama" : "bg-papa"}`}>
@@ -131,6 +134,8 @@ export default function HoyPage() {
           )}
         </section>
       )}
+
+      <OtherFamilies />
 
       {children.length === 0 && (
         <Card className="flex flex-col gap-3">
