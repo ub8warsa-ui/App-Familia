@@ -1,5 +1,3 @@
-import type { Family, Guardian } from "./types";
-
 /** Fecha local → "AAAA-MM-DD" */
 export const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -21,17 +19,6 @@ export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMo
 export const mondayOf = (d: Date) => addDays(d, -((d.getDay() + 6) % 7));
 
 const DAY = 24 * 60 * 60 * 1000;
-
-/** ¿Con quién están los niños ese día? (semanas alternas, de lunes a domingo) */
-export function guardianOn(family: Family, d: Date): Guardian | null {
-  if (family.custody_type !== "alternate_weeks" || !family.custody_anchor || !family.custody_first) return null;
-  const weeks = Math.floor(Math.round((mondayOf(d).getTime() - fromIso(family.custody_anchor).getTime()) / DAY) / 7);
-  const same = ((weeks % 2) + 2) % 2 === 0;
-  return same ? family.custody_first : family.custody_first === "mama" ? "papa" : "mama";
-}
-
-/** Próximo cambio de casa: el domingo que cierra la semana actual */
-export const nextHandover = (d: Date) => addDays(mondayOf(d), 6);
 
 export const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("es-ES", opts).format(d);
 

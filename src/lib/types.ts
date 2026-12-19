@@ -1,13 +1,17 @@
 export type Role = "mama" | "papa" | "otro";
 export type Guardian = "mama" | "papa";
 
+export type CustodyType = "alternate_weeks" | "alternate_weekends" | "2-2-3" | "2-2-5-5" | "sole" | "custom" | "none";
+
 export type Family = {
   id: string;
   name: string;
-  custody_type: "alternate_weeks" | "none";
+  custody_type: CustodyType;
   custody_anchor: string | null;
   custody_first: Guardian | null;
+  custody_cycle: string | null;
   handover_time: string | null;
+  region: string | null;
   join_code: string;
 };
 
@@ -25,6 +29,15 @@ export type Child = {
   birthdate: string | null;
   allergies: string | null;
   notes: string | null;
+  blood_type: string | null;
+  health_card: string | null;
+  pediatrician: string | null;
+  pediatrician_phone: string | null;
+  health_center: string | null;
+  school: string | null;
+  school_course: string | null;
+  tutor: string | null;
+  school_phone: string | null;
 };
 
 export type Pet = {
@@ -35,6 +48,8 @@ export type Pet = {
   notes: string | null;
 };
 
+export type EventCategory = "general" | "medico" | "colegio" | "extraescolar" | "cumple" | "recogida" | "vacaciones";
+
 export type FamilyEvent = {
   id: string;
   family_id: string;
@@ -43,6 +58,8 @@ export type FamilyEvent = {
   time: string | null;
   child_id: string | null;
   notes: string | null;
+  category: EventCategory;
+  assigned_to: string | null;
   created_by: string;
 };
 
@@ -56,4 +73,50 @@ export type Expense = {
   date: string;
   status: "pending" | "approved" | "rejected";
   created_by: string;
+};
+
+export type CustodyChange = {
+  id: string;
+  family_id: string;
+  start_date: string;
+  end_date: string;
+  guardian: Guardian;
+  reason: string | null;
+  status: "pending" | "approved" | "rejected";
+  requested_by: string;
+};
+
+export type Task = {
+  id: string;
+  family_id: string;
+  kind: "task" | "pack";
+  title: string;
+  done: boolean;
+  due_date: string | null;
+  child_id: string | null;
+  assigned_to: string | null;
+};
+
+export type HealthRecord = {
+  id: string;
+  family_id: string;
+  child_id: string;
+  kind: "vacuna" | "medicacion" | "consulta";
+  title: string;
+  date: string | null;
+  end_date: string | null;
+  dose: string | null;
+  schedule: string | null;
+  notes: string | null;
+};
+
+export type DocumentRow = {
+  id: string;
+  family_id: string;
+  child_id: string | null;
+  title: string;
+  path: string;
+  mime: string | null;
+  size: number | null;
+  created_at: string;
 };

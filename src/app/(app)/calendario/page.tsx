@@ -3,23 +3,22 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useFamily } from "@/components/FamilyProvider";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, PlusIcon, Select, Sheet } from "@/components/ui";
-import { addDays, fmt, fromIso, guardianOn, iso, mondayOf, today } from "@/lib/dates";
+import { otherOf } from "@/lib/custody";
+import { addDays, fmt, fromIso, iso, mondayOf, today } from "@/lib/dates";
+import { CATEGORIES, categoryOf } from "@/lib/events";
+import { useHolidays } from "@/lib/holidays";
 import { errorMessage, supabase } from "@/lib/supabase";
-import type { FamilyEvent } from "@/lib/types";
+import type { CustodyChange, EventCategory, FamilyEvent, Guardian } from "@/lib/types";
 
-/** Festivos nacionales de España (los autonómicos llegarán más adelante) */
-const HOLIDAYS = new Set([
-  "2026-01-01", "2026-01-06", "2026-04-03", "2026-05-01", "2026-08-15", "2026-10-12", "2026-11-01", "2026-12-08", "2026-12-25",
-  "2027-01-01", "2027-01-06", "2027-03-26", "2027-05-01", "2027-08-15", "2027-10-12", "2027-11-01", "2027-12-06", "2027-12-08", "2027-12-25",
-]);
+const shortDate = (s: string) => fmt(fromIso(s), { day: "numeric", month: "short" });
 
 export default function CalendarioPage() {
-  const { family, children } = useFamily();
+  const { family, children, changes, guardian, nameOf, userId, members, reload } = useFamily();
   const t = today();
   const [month, setMonth] = useState(new Date(t.getFullYear(), t.getMonth(), 1));
   const [selected, setSelected] = useState(iso(t));
   const [events, setEvents] = useState<FamilyEvent[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<"event" | "change" | null>(null);
 
   const cells = useMemo(() => {
     const start = mondayOf(month);
@@ -29,6 +28,8 @@ export default function CalendarioPage() {
     for (let d = start; d <= end; d = addDays(d, 1)) out.push(d);
     return out;
   }, [month]);
+
+  const holidays = useHolidays([month.getFullYear(), month.getFullYear() + (month.getMonth() === 11 ? 1 : 0)], family.region);
 
   const load = useCallback(async () => {
     const { data } = await supabase
@@ -53,14 +54,31 @@ export default function CalendarioPage() {
     return m;
   }, [events]);
 
+  const pendingFor = (key: string) =>
+    changes.find((c) => c.status === "pending" && c.start_date <= key && key <= c.end_date);
+
   const dayEvents = byDay.get(selected) ?? [];
   const childName = (id: string | null) => children.find((c) => c.id === id)?.name;
-  const hasCustody = family.custody_type === "alternate_weeks";
+  const hasCustody = family.custody_type !== "none";
+  const selGuardian = guardian(fromIso(selected));
+  const pendingChanges = changes.filter((c) => c.status === "pending");
+  const upcomingChanges = changes.filter((c) => c.status === "approved" && c.end_date >= iso(t));
 
-  async function remove(id: string) {
+  async function removeEvent(id: string) {
     if (!confirm("¿Borrar este evento?")) return;
     await supabase.from("events").delete().eq("id", id);
     load();
+  }
+
+  async function answerChange(c: CustodyChange, status: "approved" | "rejected") {
+    await supabase.from("custody_changes").update({ status }).eq("id", c.id);
+    reload();
+  }
+
+  async function cancelChange(c: CustodyChange) {
+    if (!confirm("¿Anular este cambio?")) return;
+    await supabase.from("custody_changes").delete().eq("id", c.id);
+    reload();
   }
 
   return (
@@ -70,13 +88,38 @@ export default function CalendarioPage() {
         action={
           <button
             aria-label="Añadir evento"
-            onClick={() => setAdding(true)}
+            onClick={() => setSheet("event")}
             className="flex h-11 w-11 items-center justify-center rounded-full bg-ink text-white"
           >
             <PlusIcon />
           </button>
         }
       />
+
+      {pendingChanges.map((c) => {
+        const mine = c.requested_by === userId;
+        const who = members.find((m) => m.user_id === c.requested_by)?.display_name ?? "Alguien";
+        return (
+          <Card key={c.id} className="flex flex-col gap-2.5 border-2 border-papa-soft">
+            <div>
+              <p className="text-xs font-bold text-papa-ink">{mine ? "Esperando respuesta" : `${who} propone un cambio`}</p>
+              <p className="text-[15px] font-extrabold">
+                {c.start_date === c.end_date ? shortDate(c.start_date) : `Del ${shortDate(c.start_date)} al ${shortDate(c.end_date)}`} con{" "}
+                {nameOf(c.guardian)}
+              </p>
+              {c.reason && <p className="text-xs text-muted">{c.reason}</p>}
+            </div>
+            {mine ? (
+              <Button variant="secondary" onClick={() => cancelChange(c)}>Anular propuesta</Button>
+            ) : (
+              <div className="flex gap-2">
+                <Button className="flex-1" onClick={() => answerChange(c, "approved")}>Aceptar</Button>
+                <Button variant="secondary" className="flex-1" onClick={() => answerChange(c, "rejected")}>Rechazar</Button>
+              </div>
+            )}
+          </Card>
+        );
+      })}
 
       <Card className="flex flex-col gap-2 rounded-[22px] px-3">
         <div className="flex items-center justify-between px-1">
@@ -97,24 +140,30 @@ export default function CalendarioPage() {
           {cells.map((d) => {
             const key = iso(d);
             const outside = d.getMonth() !== month.getMonth();
-            const g = guardianOn(family, d);
+            const g = guardian(d);
             const isToday = key === iso(t);
             const isSel = key === selected;
-            const holiday = HOLIDAYS.has(key);
+            const holiday = holidays[key];
+            const pending = pendingFor(key);
             return (
               <button
                 key={key}
                 onClick={() => setSelected(key)}
-                aria-label={fmt(d, { weekday: "long", day: "numeric", month: "long" })}
+                aria-label={`${fmt(d, { weekday: "long", day: "numeric", month: "long" })}${holiday ? `, festivo: ${holiday}` : ""}`}
                 aria-pressed={isSel}
-                className={`flex h-[42px] flex-col items-center justify-center gap-0.5 rounded-[10px] text-sm
+                className={`relative flex h-[42px] flex-col items-center justify-center gap-0.5 rounded-[10px] text-sm
                   ${g === "mama" ? "bg-mama-soft" : g === "papa" ? "bg-papa-soft" : "bg-bg"}
                   ${outside ? "opacity-45" : ""}
                   ${isSel ? "shadow-[inset_0_0_0_2px_var(--color-ink)]" : isToday ? "shadow-[inset_0_0_0_2px_var(--color-mama)]" : ""}
                   ${holiday ? "font-extrabold text-[#C0392B]" : isToday ? "font-extrabold" : "font-semibold"}`}
               >
                 <span>{d.getDate()}</span>
-                <span className={`h-1.5 w-1.5 rounded-full ${byDay.has(key) ? "bg-ink" : "bg-transparent"}`} />
+                <span className="flex gap-0.5">
+                  {(byDay.get(key) ?? []).slice(0, 3).map((e) => (
+                    <span key={e.id} className={`h-1.5 w-1.5 rounded-full ${categoryOf(e.category).dot}`} />
+                  ))}
+                </span>
+                {pending && <span className="absolute top-0.5 right-1 text-[9px] font-black text-papa-ink">?</span>}
               </button>
             );
           })}
@@ -122,8 +171,8 @@ export default function CalendarioPage() {
         <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-xs font-semibold text-muted">
           {hasCustody && (
             <>
-              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-mama-soft" />Con mamá</span>
-              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-papa-soft" />Con papá</span>
+              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-mama-soft" />Con {nameOf("mama")}</span>
+              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-papa-soft" />Con {nameOf("papa")}</span>
             </>
           )}
           <span className="flex items-center gap-1.5"><span className="font-extrabold text-[#C0392B]">8</span>Festivo</span>
@@ -131,11 +180,17 @@ export default function CalendarioPage() {
       </Card>
 
       <Card className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold first-letter:uppercase">
-            {fmt(fromIso(selected), { weekday: "long", day: "numeric", month: "long" })}
-          </h2>
-          <button onClick={() => setAdding(true)} className="py-2 text-[13px] font-bold text-mama">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold first-letter:uppercase">
+              {fmt(fromIso(selected), { weekday: "long", day: "numeric", month: "long" })}
+            </h2>
+            <p className="text-xs text-muted">
+              {selGuardian ? `Con ${nameOf(selGuardian)}` : ""}
+              {holidays[selected] ? `${selGuardian ? " · " : ""}Festivo: ${holidays[selected]}` : ""}
+            </p>
+          </div>
+          <button onClick={() => setSheet("event")} className="shrink-0 py-2 text-[13px] font-bold text-mama">
             + Añadir
           </button>
         </div>
@@ -144,14 +199,17 @@ export default function CalendarioPage() {
         ) : (
           dayEvents.map((e) => (
             <div key={e.id} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
-              <div className="w-12 shrink-0 text-[13px] font-bold text-muted">{e.time ?? "Todo el día"}</div>
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${categoryOf(e.category).dot}`} />
+              <div className="w-11 shrink-0 text-[13px] font-bold text-muted">{e.time ?? "Día"}</div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">{e.title}</p>
-                {(childName(e.child_id) || e.notes) && (
-                  <p className="text-xs text-muted">{[childName(e.child_id), e.notes].filter(Boolean).join(" · ")}</p>
-                )}
+                <p className="text-xs text-muted">
+                  {[categoryOf(e.category).label, childName(e.child_id), e.assigned_to && `Se encarga: ${e.assigned_to}`, e.notes]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
-              <button onClick={() => remove(e.id)} aria-label={`Borrar ${e.title}`} className="h-11 w-11 text-lg text-muted">
+              <button onClick={() => removeEvent(e.id)} aria-label={`Borrar ${e.title}`} className="h-11 w-11 text-lg text-muted">
                 ×
               </button>
             </div>
@@ -159,16 +217,56 @@ export default function CalendarioPage() {
         )}
       </Card>
 
-      {adding && (
+      {hasCustody && (
+        <Card className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold">Cambios y vacaciones</h2>
+            <button onClick={() => setSheet("change")} className="py-2 text-[13px] font-bold text-mama">
+              + Pedir cambio
+            </button>
+          </div>
+          {upcomingChanges.length === 0 ? (
+            <Empty>Sin cambios sobre el calendario habitual.</Empty>
+          ) : (
+            upcomingChanges.map((c) => (
+              <div key={c.id} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${c.guardian === "mama" ? "bg-mama" : "bg-papa"}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold">
+                    {c.start_date === c.end_date ? shortDate(c.start_date) : `${shortDate(c.start_date)} – ${shortDate(c.end_date)}`} · con {nameOf(c.guardian)}
+                  </p>
+                  {c.reason && <p className="text-xs text-muted">{c.reason}</p>}
+                </div>
+                <button onClick={() => cancelChange(c)} aria-label="Anular cambio" className="h-11 w-11 text-lg text-muted">
+                  ×
+                </button>
+              </div>
+            ))
+          )}
+        </Card>
+      )}
+
+      {sheet === "event" && (
         <AddEventSheet
           defaultDate={selected}
-          onClose={() => setAdding(false)}
+          onClose={() => setSheet(null)}
           onSaved={(date) => {
-            setAdding(false);
+            setSheet(null);
             setSelected(date);
             const d = fromIso(date);
             setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
             load();
+          }}
+        />
+      )}
+      {sheet === "change" && (
+        <ChangeSheet
+          defaultDate={selected}
+          defaultGuardian={selGuardian ? otherOf(selGuardian) : "mama"}
+          onClose={() => setSheet(null)}
+          onSaved={() => {
+            setSheet(null);
+            reload();
           }}
         />
       )}
@@ -179,9 +277,11 @@ export default function CalendarioPage() {
 function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string; onClose: () => void; onSaved: (date: string) => void }) {
   const { family, children } = useFamily();
   const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<EventCategory>("general");
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("");
   const [childId, setChildId] = useState("");
+  const [assignedTo, setAssignedTo] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,9 +293,11 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
     const { error } = await supabase.from("events").insert({
       family_id: family.id,
       title,
+      category,
       date,
       time: time || null,
       child_id: childId || null,
+      assigned_to: assignedTo || null,
       notes: notes || null,
     });
     setBusy(false);
@@ -208,6 +310,15 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
       <form onSubmit={save} className="flex flex-col gap-4">
         <Field label="¿Qué es?">
           <Input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Pediatra, fútbol, cumpleaños…" />
+        </Field>
+        <Field label="Tipo">
+          <Select value={category} onChange={(e) => setCategory(e.target.value as EventCategory)}>
+            {CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Día">
@@ -229,13 +340,80 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             </Select>
           </Field>
         )}
+        <Field label={category === "recogida" ? "¿Quién recoge o lleva?" : "¿Quién se encarga? (opcional)"}>
+          <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="Ej. Papá, abuela Carmen…" />
+        </Field>
         <Field label="Notas (opcional)">
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej. lleva papá, traer cartilla…" />
+          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej. traer cartilla, ropa de deporte…" />
         </Field>
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Guardando…" : "Guardar"}
-        </Button>
+        <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
+      </form>
+    </Sheet>
+  );
+}
+
+function ChangeSheet({
+  defaultDate,
+  defaultGuardian,
+  onClose,
+  onSaved,
+}: {
+  defaultDate: string;
+  defaultGuardian: Guardian;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { family, members, nameOf } = useFamily();
+  const [start, setStart] = useState(defaultDate);
+  const [end, setEnd] = useState(defaultDate);
+  const [g, setG] = useState<Guardian>(defaultGuardian);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const bothParents = members.filter((m) => m.role !== "otro").length > 1;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (end < start) return setError("La fecha final no puede ser anterior a la inicial.");
+    setBusy(true);
+    const { error } = await supabase.from("custody_changes").insert({
+      family_id: family.id,
+      start_date: start,
+      end_date: end,
+      guardian: g,
+      reason: reason || null,
+      status: bothParents ? "pending" : "approved",
+    });
+    setBusy(false);
+    if (error) return setError(errorMessage(error));
+    onSaved();
+  }
+
+  return (
+    <Sheet title="Pedir un cambio" onClose={onClose}>
+      <form onSubmit={save} className="flex flex-col gap-4">
+        <p className="text-sm text-muted">Para vacaciones, intercambios de fines de semana o cualquier día que no siga el calendario habitual.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Desde">
+            <Input type="date" required value={start} onChange={(e) => { setStart(e.target.value); if (end < e.target.value) setEnd(e.target.value); }} />
+          </Field>
+          <Field label="Hasta (incluido)">
+            <Input type="date" required value={end} onChange={(e) => setEnd(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Esos días estarán con">
+          <Select value={g} onChange={(e) => setG(e.target.value as Guardian)}>
+            <option value="mama">{nameOf("mama")} (mamá)</option>
+            <option value="papa">{nameOf("papa")} (papá)</option>
+          </Select>
+        </Field>
+        <Field label="Motivo (opcional)">
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej. Vacaciones de verano, boda familiar…" />
+        </Field>
+        {bothParents && <p className="text-xs text-muted">El otro progenitor tendrá que aceptarlo para que cambie el calendario.</p>}
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" disabled={busy}>{busy ? "Enviando…" : bothParents ? "Enviar propuesta" : "Guardar cambio"}</Button>
       </form>
     </Sheet>
   );

@@ -1,22 +1,28 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { CustodyEditor, defaultDraft } from "@/components/CustodyEditor";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
-import { iso, mondayOf, today } from "@/lib/dates";
 import { errorMessage, supabase } from "@/lib/supabase";
-import type { Guardian, Role } from "@/lib/types";
+import type { Role } from "@/lib/types";
 
 /** Alta: crear una familia nueva o unirse con un código */
 export default function BienvenidaPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-dvh items-center justify-center text-sm font-semibold text-muted">Cargando…</div>}>
+      <Bienvenida />
+    </Suspense>
+  );
+}
+
+function Bienvenida() {
   const router = useRouter();
   const [mode, setMode] = useState<"create" | "join">("create");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("mama");
   const [familyName, setFamilyName] = useState("");
-  const [custody, setCustody] = useState<"alternate_weeks" | "none">("alternate_weeks");
-  const [thisWeek, setThisWeek] = useState<Guardian>("mama");
-  const [handover, setHandover] = useState("18:00");
+  const [custody, setCustody] = useState(defaultDraft());
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,16 +39,22 @@ export default function BienvenidaPage() {
     setBusy(true);
     try {
       if (mode === "create") {
-        const { error } = await supabase.rpc("create_family", {
+        const none = custody.custody_type === "none";
+        const { data: fid, error } = await supabase.rpc("create_family", {
           p_name: familyName || `Familia de ${name}`,
           p_display_name: name,
           p_role: role,
-          p_custody_type: custody,
-          p_custody_anchor: custody === "alternate_weeks" ? iso(mondayOf(today())) : null,
-          p_custody_first: custody === "alternate_weeks" ? thisWeek : null,
-          p_handover_time: handover,
+          p_custody_type: custody.custody_type,
+          p_custody_anchor: none ? null : custody.custody_anchor,
+          p_custody_first: none ? null : custody.custody_first,
+          p_handover_time: custody.handover_time,
         });
         if (error) throw error;
+        const { error: e2 } = await supabase
+          .from("families")
+          .update({ custody_cycle: none ? null : custody.custody_cycle, region: custody.region || null })
+          .eq("id", fid);
+        if (e2) throw e2;
       } else {
         const { error } = await supabase.rpc("join_family", { p_code: code, p_display_name: name, p_role: role });
         if (error) throw error;
@@ -93,25 +105,7 @@ export default function BienvenidaPage() {
             <Field label="Nombre de la familia (opcional)">
               <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="Ej. Familia García" />
             </Field>
-            <Field label="¿Cómo se organiza la custodia?">
-              <Select value={custody} onChange={(e) => setCustody(e.target.value as "alternate_weeks" | "none")}>
-                <option value="alternate_weeks">Semanas alternas (lunes a domingo)</option>
-                <option value="none">Vivimos juntos / no aplica</option>
-              </Select>
-            </Field>
-            {custody === "alternate_weeks" && (
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Esta semana están con">
-                  <Select value={thisWeek} onChange={(e) => setThisWeek(e.target.value as Guardian)}>
-                    <option value="mama">Mamá</option>
-                    <option value="papa">Papá</option>
-                  </Select>
-                </Field>
-                <Field label="Hora del cambio (domingo)">
-                  <Input type="time" value={handover} onChange={(e) => setHandover(e.target.value)} />
-                </Field>
-              </div>
-            )}
+            <CustodyEditor value={custody} onChange={setCustody} />
           </>
         ) : (
           <Field label="Código de invitación">

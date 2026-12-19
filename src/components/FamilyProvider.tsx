@@ -4,7 +4,8 @@ import type { Session } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase, supabaseReady } from "@/lib/supabase";
-import type { Child, Family, Member, Pet } from "@/lib/types";
+import { guardianOn } from "@/lib/custody";
+import type { Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
 
 type FamilyState = {
   session: Session;
@@ -14,6 +15,11 @@ type FamilyState = {
   me: Member;
   children: Child[];
   pets: Pet[];
+  changes: CustodyChange[];
+  /** Con quién están los niños ese día (ciclo + cambios aprobados) */
+  guardian: (d: Date) => Guardian | null;
+  /** Nombre que se muestra para mamá/papá */
+  nameOf: (g: Guardian) => string;
   reload: () => Promise<void>;
 };
 
@@ -54,23 +60,30 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       return;
     }
     const fid = mine[0].family_id as string;
-    const [fam, mem, kids, pets] = await Promise.all([
+    const [fam, mem, kids, pets, chg] = await Promise.all([
       supabase.from("families").select("*").eq("id", fid).single(),
       supabase.from("family_members").select("*").eq("family_id", fid).order("created_at"),
       supabase.from("children").select("*").eq("family_id", fid).order("birthdate", { ascending: true, nullsFirst: false }),
       supabase.from("pets").select("*").eq("family_id", fid).order("created_at"),
+      supabase.from("custody_changes").select("*").eq("family_id", fid).neq("status", "rejected").order("start_date"),
     ]);
-    const firstError = fam.error || mem.error || kids.error || pets.error;
+    const firstError = fam.error || mem.error || kids.error || pets.error || chg.error;
     if (firstError) return setError(firstError.message);
     const members = (mem.data ?? []) as Member[];
+    const family = fam.data as Family;
+    const changes = (chg.data ?? []) as CustodyChange[];
+    const labels = { mama: "mamá", papa: "papá" } as const;
     setState({
       session,
       userId,
-      family: fam.data as Family,
+      family,
       members,
       me: members.find((m) => m.user_id === userId)!,
       children: (kids.data ?? []) as Child[],
       pets: (pets.data ?? []) as Pet[],
+      changes,
+      guardian: (d) => guardianOn(family, changes, d),
+      nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,
     });
   }, [router]);
