@@ -6,12 +6,26 @@ import type { ReactNode } from "react";
 import type { Access } from "@/lib/types";
 import { useFamily } from "./FamilyProvider";
 
-const items: { href: string; label: string; icon: ReactNode; access: Access[] }[] = [
+const items: { href: string; label: string; icon: ReactNode; access: Access[]; multi?: boolean }[] = [
   {
     href: "/",
     label: "Hoy",
     access: ["full", "care", "calendar"],
     icon: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
+  },
+  {
+    href: "/todas",
+    label: "Todas",
+    access: ["full", "care", "calendar", "pets"],
+    multi: true,
+    icon: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </>
+    ),
   },
   {
     href: "/calendario",
@@ -56,8 +70,8 @@ const items: { href: string; label: string; icon: ReactNode; access: Access[] }[
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { access } = useFamily();
-  const visible = items.filter((i) => i.access.includes(access));
+  const { access, families } = useFamily();
+  const visible = items.filter((i) => i.access.includes(access) && (!i.multi || families.length > 1));
   if (visible.length < 2) return null;
   return (
     <nav
@@ -72,7 +86,7 @@ export function BottomNav() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-11 min-w-14 flex-col items-center gap-0.5 text-[11px] ${
+              className={`flex min-h-11 min-w-12 flex-col items-center gap-0.5 text-[11px] ${
                 active ? "font-extrabold text-mama" : "font-semibold text-muted"
               }`}
             >
