@@ -71,7 +71,10 @@ const items: { href: string; label: string; icon: ReactNode; access: Access[]; m
 export function BottomNav() {
   const pathname = usePathname();
   const { access, families } = useFamily();
-  const visible = items.filter((i) => i.access.includes(access) && (!i.multi || families.length > 1));
+  const grandparent = families.length > 0 && families.every((f) => f.role === "otro");
+  const visible = items
+    .filter((i) => i.access.includes(access) && (!i.multi || families.length > 1 || grandparent))
+    .map((i) => (i.multi && grandparent ? { ...i, label: "Nietos" } : i));
   if (visible.length < 2) return null;
   return (
     <nav

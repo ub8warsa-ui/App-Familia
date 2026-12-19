@@ -7,11 +7,13 @@ import { ChildSheet } from "@/components/ChildSheet";
 import { useFamily } from "@/components/FamilyProvider";
 import { DocSheet, HealthSheet } from "@/components/HealthSheets";
 import { InfoGrid, RecordRow, SectionHead } from "@/components/ProfileParts";
+import { SchoolSheet } from "@/components/SchoolSheet";
 import { Avatar, Card, Empty } from "@/components/ui";
-import { ageFrom, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
+import { addDays, ageFrom, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
-import type { DocumentRow, FamilyEvent, HealthRecord } from "@/lib/types";
+import { WEEKDAYS, fetchOccurrences } from "@/lib/occurrences";
+import type { DocumentRow, HealthRecord, Occurrence } from "@/lib/types";
 
 export default function FichaPage() {
   return (
@@ -30,20 +32,20 @@ function Ficha() {
   const child = children.find((c) => c.id === id);
   const [records, setRecords] = useState<HealthRecord[]>([]);
   const [docs, setDocs] = useState<DocumentRow[]>([]);
-  const [events, setEvents] = useState<FamilyEvent[]>([]);
-  const [sheet, setSheet] = useState<"edit" | "vacuna" | "medicacion" | "doc" | null>(null);
+  const [events, setEvents] = useState<Occurrence[]>([]);
+  const [sheet, setSheet] = useState<"edit" | "vacuna" | "medicacion" | "doc" | "school" | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
     const [r, d, e] = await Promise.all([
       supabase.from("health_records").select("*").eq("child_id", id).order("date", { ascending: false, nullsFirst: false }),
       supabase.from("documents").select("*").eq("child_id", id).order("created_at", { ascending: false }),
-      supabase.from("events").select("*").eq("child_id", id).gte("date", iso(today())).order("date").limit(5),
+      fetchOccurrences(children.find((c) => c.id === id)?.family_id ?? "", iso(today()), iso(addDays(today(), 60)), { childId: id }),
     ]);
     setRecords((r.data ?? []) as HealthRecord[]);
     setDocs((d.data ?? []) as DocumentRow[]);
-    setEvents((e.data ?? []) as FamilyEvent[]);
-  }, [id]);
+    setEvents(e.filter((x) => x.child_id === id).slice(0, 6));
+  }, [id, children]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -87,7 +89,10 @@ function Ficha() {
     <>
       <div className="flex items-center justify-between">
         <Link href="/familia" className="py-2 text-[13px] font-bold text-mama">‹ Familia</Link>
-        <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
+        <div className="flex gap-4">
+          <Link href={`/agenda?f=${child.family_id}&c=${child.id}`} className="py-2 text-[13px] font-bold text-mama">Su día</Link>
+          <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
+        </div>
       </div>
 
       <header className="flex items-center gap-4">
@@ -130,6 +135,28 @@ function Ficha() {
           onEmpty={() => setSheet("edit")}
         />
         {child.notes && <p className="border-t border-[#EEF0F3] pt-2 text-sm"><span className="text-xs font-bold text-muted">Notas · </span>{child.notes}</p>}
+        <div className="border-t border-[#EEF0F3] pt-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-muted">Horario de salida</p>
+            <button onClick={() => setSheet("school")} className="py-1 text-xs font-bold text-mama">
+              {child.school_schedule ? "Cambiar" : "+ Añadir"}
+            </button>
+          </div>
+          {child.school_schedule && (
+            <div className="mt-1 grid grid-cols-5 gap-1 text-center text-[11px]">
+              {WEEKDAYS.slice(0, 5).map((w) => {
+                const d = child.school_schedule?.[w.n];
+                return (
+                  <div key={w.n} className="rounded-lg bg-bg px-1 py-1.5">
+                    <p className="font-bold text-muted">{w.short}</p>
+                    <p className="font-extrabold">{d?.out ?? "—"}</p>
+                    {d?.pickup && <p className="truncate text-muted">{d.pickup}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </Card>
 
       <Card className="flex flex-col">
@@ -187,17 +214,18 @@ function Ficha() {
           <Empty>Nada apuntado para {child.name}.</Empty>
         ) : (
           events.map((e) => (
-            <div key={e.id} className="flex items-center gap-3">
+            <div key={e.id + e.on} className="flex items-center gap-3">
               <div className={`h-9 w-1 shrink-0 rounded ${categoryOf(e.category).dot}`} />
               <div>
                 <p className="text-sm font-bold">{e.title}</p>
-                <p className="text-xs text-muted">{relativeDay(fromIso(e.date))}{e.time ? ` ${e.time}` : ""} · {categoryOf(e.category).label}</p>
+                <p className="text-xs text-muted">{relativeDay(fromIso(e.on))}{e.time ? ` ${e.time}` : ""} · {categoryOf(e.category).label}</p>
               </div>
             </div>
           ))
         )}
       </Card>
 
+      {sheet === "school" && <SchoolSheet child={child} onClose={() => setSheet(null)} />}
       {sheet === "edit" && <ChildSheet item={child} onClose={() => setSheet(null)} onDeleted={() => router.replace("/familia")} />}
       {(sheet === "vacuna" || sheet === "medicacion") && (
         <HealthSheet kind={sheet} owner={{ childId: child.id }} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />

@@ -9,15 +9,16 @@ import { OtherFamilies } from "@/components/OtherFamilies";
 import { TaskList } from "@/components/TaskList";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { nextHandover } from "@/lib/custody";
-import { euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
+import { addDays, euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
-import type { Expense, FamilyEvent, HealthRecord, Task } from "@/lib/types";
+import { fetchOccurrences } from "@/lib/occurrences";
+import type { Expense, HealthRecord, Occurrence, Task } from "@/lib/types";
 
 export default function HoyPage() {
   const { family, me, members, children, pets, userId, changes, guardian, nameOf, access, isParent } = useFamily();
-  const [events, setEvents] = useState<FamilyEvent[] | null>(null);
-  const [nextMedical, setNextMedical] = useState<FamilyEvent | null>(null);
+  const [events, setEvents] = useState<Occurrence[] | null>(null);
+  const [nextMedical, setNextMedical] = useState<Occurrence | null>(null);
   const [pendingExpenses, setPendingExpenses] = useState<Expense[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [meds, setMeds] = useState<HealthRecord[]>([]);
@@ -34,14 +35,12 @@ export default function HoyPage() {
 
   useEffect(() => {
     const fid = family.id;
-    supabase
-      .from("events").select("*").eq("family_id", fid).gte("date", todayKey)
-      .order("date").order("time", { nullsFirst: true }).limit(8)
-      .then(({ data }) => setEvents((data ?? []) as FamilyEvent[]));
-    supabase
-      .from("events").select("*").eq("family_id", fid).eq("category", "medico").gte("date", todayKey)
-      .order("date").order("time", { nullsFirst: true }).limit(1)
-      .then(({ data }) => setNextMedical((data?.[0] as FamilyEvent) ?? null));
+    const in30 = iso(addDays(fromIso(todayKey), 30));
+    const in180 = iso(addDays(fromIso(todayKey), 180));
+    if (access !== "pets") {
+      fetchOccurrences(fid, todayKey, in30).then((list) => setEvents(list.slice(0, 8)));
+      fetchOccurrences(fid, todayKey, in180, { category: "medico" }).then((list) => setNextMedical(list[0] ?? null));
+    }
     if (access === "full")
       supabase
         .from("expenses").select("*").eq("family_id", fid).eq("status", "pending").neq("created_by", userId)
@@ -59,7 +58,7 @@ export default function HoyPage() {
     children.length === 0 ? "Los niños" : children.length === 1 ? children[0].name : children.map((c) => c.name).join(" y ");
 
   // ¿Quién recoge hoy? Primero una recogida apuntada; si no, el cambio de casa
-  const pickupToday = (events ?? []).find((e) => e.date === todayKey && e.category === "recogida");
+  const pickupToday = (events ?? []).find((e) => e.on === todayKey && e.category === "recogida");
   let pickupWho = "Nada previsto";
   let pickupWhen = "Hoy no hay recogidas apuntadas";
   if (pickupToday) {
@@ -159,7 +158,7 @@ export default function HoyPage() {
             <>
               <p className="mt-1 text-[15px] leading-tight font-extrabold">{childName(nextMedical.child_id) ?? nextMedical.title}</p>
               <p className="mt-0.5 text-xs text-muted">
-                {relativeDay(fromIso(nextMedical.date))}
+                {relativeDay(fromIso(nextMedical.on))}
                 {nextMedical.time ? ` ${nextMedical.time}` : ""} · {nextMedical.title}
               </p>
             </>
@@ -218,12 +217,12 @@ export default function HoyPage() {
           <Empty>No hay nada apuntado. Añade citas, extraescolares o cumpleaños desde el calendario.</Empty>
         ) : (
           events.slice(0, 5).map((e) => (
-            <div key={e.id} className="flex items-center gap-3">
+            <div key={e.id + e.on} className="flex items-center gap-3">
               <div className={`h-9 w-1 shrink-0 rounded ${categoryOf(e.category).dot}`} />
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold">{e.title}</p>
                 <p className="text-xs text-muted">
-                  {relativeDay(fromIso(e.date))}
+                  {relativeDay(fromIso(e.on))}
                   {e.time ? ` ${e.time}` : ""}
                   {childName(e.child_id) ? ` · ${childName(e.child_id)}` : ""}
                   {e.assigned_to ? ` · ${e.assigned_to}` : ""}

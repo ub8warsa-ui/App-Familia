@@ -23,6 +23,7 @@ export type Member = {
   role: Role;
   access: Access;
   notify_prefs: Record<string, boolean> | null;
+  related_to: string | null;
 };
 
 /** full = todo · care = calendario y fichas · calendar = solo calendario · pets = solo mascotas */
@@ -44,6 +45,8 @@ export type Child = {
   school_course: string | null;
   tutor: string | null;
   school_phone: string | null;
+  parent_side: "both" | Guardian;
+  school_schedule: Record<string, { out?: string; pickup?: string }> | null;
 };
 
 export type Pet = {
@@ -73,7 +76,15 @@ export type FamilyEvent = {
   category: EventCategory;
   assigned_to: string | null;
   created_by: string;
+  end_time: string | null;
+  pickup_by: string | null;
+  return_to: string | null;
+  repeat_weekdays: number[] | null;
+  repeat_until: string | null;
 };
+
+/** Un evento en un día concreto (los que se repiten aparecen una vez por día) */
+export type Occurrence = FamilyEvent & { on: string };
 
 export type Expense = {
   id: string;

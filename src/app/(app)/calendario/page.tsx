@@ -9,7 +9,8 @@ import { CATEGORIES, categoryOf } from "@/lib/events";
 import { useHolidays } from "@/lib/holidays";
 import { notify } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
-import type { CustodyChange, EventCategory, FamilyEvent, Guardian } from "@/lib/types";
+import { WEEKDAYS, fetchOccurrences, returnLabel } from "@/lib/occurrences";
+import type { CustodyChange, EventCategory, Guardian, Occurrence } from "@/lib/types";
 
 const shortDate = (s: string) => fmt(fromIso(s), { day: "numeric", month: "short" });
 
@@ -18,7 +19,7 @@ export default function CalendarioPage() {
   const t = today();
   const [month, setMonth] = useState(new Date(t.getFullYear(), t.getMonth(), 1));
   const [selected, setSelected] = useState(iso(t));
-  const [events, setEvents] = useState<FamilyEvent[]>([]);
+  const [events, setEvents] = useState<Occurrence[]>([]);
   const [sheet, setSheet] = useState<"event" | "change" | null>(null);
 
   const cells = useMemo(() => {
@@ -33,15 +34,7 @@ export default function CalendarioPage() {
   const holidays = useHolidays([month.getFullYear(), month.getFullYear() + (month.getMonth() === 11 ? 1 : 0)], family.region);
 
   const load = useCallback(async () => {
-    const { data } = await supabase
-      .from("events")
-      .select("*")
-      .eq("family_id", family.id)
-      .gte("date", iso(cells[0]))
-      .lte("date", iso(cells[cells.length - 1]))
-      .order("date")
-      .order("time", { nullsFirst: true });
-    setEvents((data ?? []) as FamilyEvent[]);
+    setEvents(await fetchOccurrences(family.id, iso(cells[0]), iso(cells[cells.length - 1])));
   }, [family.id, cells]);
 
   useEffect(() => {
@@ -50,8 +43,8 @@ export default function CalendarioPage() {
   }, [load]);
 
   const byDay = useMemo(() => {
-    const m = new Map<string, FamilyEvent[]>();
-    for (const e of events) m.set(e.date, [...(m.get(e.date) ?? []), e]);
+    const m = new Map<string, Occurrence[]>();
+    for (const e of events) m.set(e.on, [...(m.get(e.on) ?? []), e]);
     return m;
   }, [events]);
 
@@ -65,9 +58,9 @@ export default function CalendarioPage() {
   const pendingChanges = changes.filter((c) => c.status === "pending");
   const upcomingChanges = changes.filter((c) => c.status === "approved" && c.end_date >= iso(t));
 
-  async function removeEvent(id: string) {
-    if (!confirm("¿Borrar este evento?")) return;
-    await supabase.from("events").delete().eq("id", id);
+  async function removeEvent(e: Occurrence) {
+    if (!confirm(e.repeat_weekdays?.length ? `«${e.title}» se repite. ¿Borrar todas sus repeticiones?` : "¿Borrar este evento?")) return;
+    await supabase.from("events").delete().eq("id", e.id);
     load();
   }
 
@@ -202,16 +195,29 @@ export default function CalendarioPage() {
           dayEvents.map((e) => (
             <div key={e.id} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${categoryOf(e.category).dot}`} />
-              <div className="w-11 shrink-0 text-[13px] font-bold text-muted">{e.time ?? "Día"}</div>
+              <div className="w-12 shrink-0 text-[13px] font-bold text-muted">
+                {e.time ?? "Día"}
+                {e.end_time && <span className="block text-[11px] font-semibold">{e.end_time}</span>}
+              </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold">{e.title}</p>
+                <p className="text-sm font-bold">
+                  {e.title}
+                  {e.repeat_weekdays?.length ? <span className="ml-1.5 text-[11px] font-bold text-muted">↻ cada {e.repeat_weekdays.map((n) => WEEKDAYS[n - 1].short).join(" ")}</span> : null}
+                </p>
                 <p className="text-xs text-muted">
-                  {[categoryOf(e.category).label, childName(e.child_id), e.assigned_to && `Se encarga: ${e.assigned_to}`, e.notes]
+                  {[
+                    categoryOf(e.category).label,
+                    childName(e.child_id),
+                    e.assigned_to && `Lleva: ${e.assigned_to}`,
+                    e.pickup_by && `Recoge: ${e.pickup_by}`,
+                    returnLabel(e.return_to, nameOf) && `Vuelve ${returnLabel(e.return_to, nameOf)}`,
+                    e.notes,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
               </div>
-              <button onClick={() => removeEvent(e.id)} aria-label={`Borrar ${e.title}`} className="h-11 w-11 text-lg text-muted">
+              <button onClick={() => removeEvent(e)} aria-label={`Borrar ${e.title}`} className="h-11 w-11 text-lg text-muted">
                 ×
               </button>
             </div>
@@ -281,7 +287,13 @@ export default function CalendarioPage() {
 }
 
 function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string; onClose: () => void; onSaved: (date: string) => void }) {
-  const { family, children } = useFamily();
+  const { family, children, nameOf } = useFamily();
+  const [endTime, setEndTime] = useState("");
+  const [pickupBy, setPickupBy] = useState("");
+  const [returnTo, setReturnTo] = useState("");
+  const [returnOther, setReturnOther] = useState("");
+  const [repeat, setRepeat] = useState<number[]>([]);
+  const [repeatUntil, setRepeatUntil] = useState("");
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<EventCategory>("general");
   const [date, setDate] = useState(defaultDate);
@@ -305,6 +317,11 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
       child_id: childId || null,
       assigned_to: assignedTo || null,
       notes: notes || null,
+      end_time: endTime || null,
+      pickup_by: pickupBy || null,
+      return_to: returnTo === "otro" ? returnOther || null : returnTo || null,
+      repeat_weekdays: repeat.length ? [...repeat].sort() : null,
+      repeat_until: repeat.length && repeatUntil ? repeatUntil : null,
     }).select("id").single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
@@ -331,10 +348,38 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
           <Field label="Día">
             <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <Field label="Hora (opcional)">
+          <Field label="Empieza (opcional)">
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </Field>
         </div>
+        <Field label="Termina (opcional)">
+          <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+        </Field>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-xs font-bold text-muted">¿Se repite cada semana?</legend>
+          <div className="grid grid-cols-7 gap-1">
+            {WEEKDAYS.map((w) => {
+              const on = repeat.includes(w.n);
+              return (
+                <button
+                  type="button"
+                  key={w.n}
+                  aria-pressed={on}
+                  aria-label={w.long}
+                  onClick={() => setRepeat((r) => (on ? r.filter((x) => x !== w.n) : [...r, w.n]))}
+                  className={`h-10 rounded-lg text-sm font-bold ${on ? "bg-ink text-white" : "bg-white text-muted"}`}
+                >
+                  {w.short}
+                </button>
+              );
+            })}
+          </div>
+          {repeat.length > 0 && (
+            <Field label="Hasta (vacío = sin fin, p. ej. fin de curso)">
+              <Input type="date" value={repeatUntil} onChange={(e) => setRepeatUntil(e.target.value)} />
+            </Field>
+          )}
+        </fieldset>
         {children.length > 0 && (
           <Field label="¿Para quién?">
             <Select value={childId} onChange={(e) => setChildId(e.target.value)}>
@@ -347,9 +392,28 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             </Select>
           </Field>
         )}
-        <Field label={category === "recogida" ? "¿Quién recoge o lleva?" : "¿Quién se encarga? (opcional)"}>
-          <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="Ej. Papá, abuela Carmen…" />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={category === "recogida" ? "¿Quién recoge?" : "¿Quién lo lleva?"}>
+            <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="Ej. Papá, abuela…" />
+          </Field>
+          <Field label={category === "recogida" ? "¿Quién lo entrega?" : "¿Quién lo recoge?"}>
+            <Input value={pickupBy} onChange={(e) => setPickupBy(e.target.value)} placeholder="Ej. Mamá" />
+          </Field>
+        </div>
+        <Field label="Después, ¿adónde vuelve?">
+          <Select value={returnTo} onChange={(e) => setReturnTo(e.target.value)}>
+            <option value="">Sin indicar</option>
+            <option value="guardian">A la casa donde le toca ese día</option>
+            <option value="mama">A casa de {nameOf("mama")}</option>
+            <option value="papa">A casa de {nameOf("papa")}</option>
+            <option value="otro">Otro sitio…</option>
+          </Select>
         </Field>
+        {returnTo === "otro" && (
+          <Field label="¿Dónde?">
+            <Input value={returnOther} onChange={(e) => setReturnOther(e.target.value)} placeholder="Ej. a casa de los abuelos" />
+          </Field>
+        )}
         <Field label="Notas (opcional)">
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej. traer cartilla, ropa de deporte…" />
         </Field>

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Child } from "@/lib/types";
 import { useFamily } from "./FamilyProvider";
-import { Button, ErrorText, Field, Input, Sheet } from "./ui";
+import { Button, ErrorText, Field, Input, Select, Sheet } from "./ui";
 
 const FIELDS: { key: keyof Child; label: string; placeholder?: string; type?: string; section: string }[] = [
   { key: "name", label: "Nombre", section: "Datos" },
@@ -24,7 +24,8 @@ const FIELDS: { key: keyof Child; label: string; placeholder?: string; type?: st
 
 /** Crear o editar la ficha de un hijo/a */
 export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose: () => void; onDeleted?: () => void }) {
-  const { family, reload } = useFamily();
+  const { family, reload, nameOf } = useFamily();
+  const [side, setSide] = useState<Child["parent_side"]>(item?.parent_side ?? "both");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map((f) => [f.key, (item?.[f.key] as string | null) ?? ""])),
   );
@@ -34,7 +35,7 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const row = Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null]));
+    const row = { ...Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null])), parent_side: side };
     const { error } = item
       ? await supabase.from("children").update(row).eq("id", item.id)
       : await supabase.from("children").insert({ ...row, family_id: family.id });
@@ -79,6 +80,15 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
             </fieldset>
           );
         })}
+        {family.custody_type !== "none" || item ? (
+          <Field label="¿De quién es hijo/a?">
+            <Select value={side} onChange={(e) => setSide(e.target.value as Child["parent_side"])}>
+              <option value="both">De los dos</option>
+              <option value="mama">Solo de {nameOf("mama")}</option>
+              <option value="papa">Solo de {nameOf("papa")}</option>
+            </Select>
+          </Field>
+        ) : null}
         {!item && <p className="text-xs text-muted">Pediatra, colegio, vacunas o documentos los puedes añadir después desde su ficha.</p>}
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
