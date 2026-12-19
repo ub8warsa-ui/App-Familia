@@ -117,6 +117,8 @@ begin
 end;
 $$;
 
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
 grant execute on function public.is_member(uuid) to authenticated;
 grant execute on function public.create_family(text, text, text, text, date, text, text) to authenticated;
 grant execute on function public.join_family(text, text, text) to authenticated;

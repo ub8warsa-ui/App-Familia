@@ -7,6 +7,6 @@
  * (service_role / secret key).
  */
 export const supabaseConfig = {
-  url: "",
-  publishableKey: "",
+  url: "https://qgkutueakhfffvucoeju.supabase.co",
+  publishableKey: "sb_publishable__iUmpV9Yjf5MlLz4RmsfPQ_-2e6oN-9",
 };
