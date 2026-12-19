@@ -22,6 +22,7 @@ export type Member = {
   display_name: string;
   role: Role;
   access: Access;
+  notify_prefs: Record<string, boolean> | null;
 };
 
 /** full = todo · care = calendario y fichas · calendar = solo calendario · pets = solo mascotas */

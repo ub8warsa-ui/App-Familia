@@ -7,6 +7,7 @@ import { otherOf } from "@/lib/custody";
 import { addDays, fmt, fromIso, iso, mondayOf, today } from "@/lib/dates";
 import { CATEGORIES, categoryOf } from "@/lib/events";
 import { useHolidays } from "@/lib/holidays";
+import { notify } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { CustodyChange, EventCategory, FamilyEvent, Guardian } from "@/lib/types";
 
@@ -72,6 +73,7 @@ export default function CalendarioPage() {
 
   async function answerChange(c: CustodyChange, status: "approved" | "rejected") {
     await supabase.from("custody_changes").update({ status }).eq("id", c.id);
+    notify("change_answer", c.id);
     reload();
   }
 
@@ -294,7 +296,7 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error } = await supabase.from("events").insert({
+    const { data, error } = await supabase.from("events").insert({
       family_id: family.id,
       title,
       category,
@@ -303,9 +305,10 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
       child_id: childId || null,
       assigned_to: assignedTo || null,
       notes: notes || null,
-    });
+    }).select("id").single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
+    notify("event", data?.id);
     onSaved(date);
   }
 
@@ -381,16 +384,17 @@ function ChangeSheet({
     e.preventDefault();
     if (end < start) return setError("La fecha final no puede ser anterior a la inicial.");
     setBusy(true);
-    const { error } = await supabase.from("custody_changes").insert({
+    const { data, error } = await supabase.from("custody_changes").insert({
       family_id: family.id,
       start_date: start,
       end_date: end,
       guardian: g,
       reason: reason || null,
       status: bothParents ? "pending" : "approved",
-    });
+    }).select("id").single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
+    if (bothParents) notify("change", data?.id);
     onSaved();
   }
 

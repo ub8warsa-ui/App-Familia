@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CustodyEditor, type CustodyDraft } from "@/components/CustodyEditor";
 import { useFamily } from "@/components/FamilyProvider";
+import { NotificationsCard } from "@/components/NotificationsCard";
 import { Button, Card, ErrorText, Field, Input, PageHeader } from "@/components/ui";
 import { defaultAnchor, presetFor } from "@/lib/custody";
 import { today } from "@/lib/dates";
@@ -70,6 +71,8 @@ export default function AjustesPage() {
           <Input value={myName} onChange={(e) => setMyName(e.target.value)} />
         </Field>
       </Card>
+
+      <NotificationsCard />
 
       <Card className="flex flex-col gap-3">
         <h2 className="text-base font-extrabold">Custodia y festivos</h2>

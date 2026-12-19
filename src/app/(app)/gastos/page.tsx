@@ -5,6 +5,7 @@ import { useFamily } from "@/components/FamilyProvider";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
 import { euro, fmt, fromIso, iso, today } from "@/lib/dates";
 import { EXPENSE_CATEGORIES, balanceFor, expenseCategory } from "@/lib/expenses";
+import { notify } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Expense, ExpenseCategory } from "@/lib/types";
 
@@ -54,6 +55,7 @@ export default function GastosPage() {
 
   async function setStatus(id: string, status: Expense["status"]) {
     await supabase.from("expenses").update({ status }).eq("id", id);
+    notify("expense_answer", id);
     load();
   }
 
@@ -254,7 +256,7 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
       const up = await supabase.storage.from("documents").upload(receipt_path, file, { contentType: file.type || undefined });
       if (up.error) { setBusy(false); return setError(errorMessage(up.error)); }
     }
-    const { error } = await supabase.from("expenses").insert({
+    const { data, error } = await supabase.from("expenses").insert({
       family_id: family.id,
       concept,
       amount: value,
@@ -265,9 +267,10 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
       split_mama: split,
       receipt_path,
       status: needsApproval ? "pending" : "approved",
-    });
+    }).select("id").single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
+    if (needsApproval) notify("expense", data?.id);
     onSaved();
   }
 
@@ -321,7 +324,9 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
 }
 
 function SettleSheet({ amount, payer, payerName, receiverName, onClose, onSaved }: { amount: number; payer: string; payerName: string; receiverName: string; onClose: () => void; onSaved: () => void }) {
-  const { family } = useFamily();
+  const { family, userId } = useFamily();
+  // Si pagas tú, el otro confirma que lo ha recibido; si te pagan a ti, queda confirmado al apuntarlo
+  const iPay = payer === userId;
   const [value, setValue] = useState(amount.toFixed(2).replace(".", ","));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -331,24 +336,28 @@ function SettleSheet({ amount, payer, payerName, receiverName, onClose, onSaved 
     const v = Number(value.replace(",", "."));
     if (!(v > 0)) return setError("Escribe un importe válido.");
     setBusy(true);
-    const { error } = await supabase.from("expenses").insert({
+    const { data, error } = await supabase.from("expenses").insert({
       family_id: family.id,
       concept: "Pago para saldar cuentas",
       amount: v,
       category: "otros",
       paid_by: payer,
       is_settlement: true,
-      status: "pending",
-    });
+      status: iPay ? "pending" : "approved",
+    }).select("id").single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
+    if (iPay) notify("expense", data?.id);
     onSaved();
   }
 
   return (
     <Sheet title="Registrar un pago" onClose={onClose}>
       <form onSubmit={save} className="flex flex-col gap-4">
-        <p className="text-sm text-muted">Apunta aquí una transferencia o un pago en mano de {payerName} a {receiverName}. Quien lo recibe tendrá que confirmarlo.</p>
+        <p className="text-sm text-muted">
+          Apunta aquí una transferencia o un pago en mano de {payerName} a {receiverName}.{" "}
+          {iPay ? "Quien lo recibe tendrá que confirmarlo." : "Como lo recibes tú, quedará confirmado."}
+        </p>
         <Field label="Importe (€)">
           <Input required inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
         </Field>

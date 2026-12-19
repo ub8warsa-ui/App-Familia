@@ -5,6 +5,7 @@ import { useFamily } from "@/components/FamilyProvider";
 import { Empty, PageHeader } from "@/components/ui";
 import { fmt, iso } from "@/lib/dates";
 import { shrinkImage } from "@/lib/image";
+import { notify } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 
@@ -103,6 +104,7 @@ export default function MensajesPage() {
       .single();
     setBusy(false);
     if (error) return setError(errorMessage(error));
+    notify("message", data.id);
     setText("");
     pick(null);
     setMessages((list) => (list && !list.some((x) => x.id === data.id) ? [...list, data as Message] : list));

@@ -1,0 +1,236 @@
+// =====================================================================
+// App Familia · función «avisos» (Supabase Edge Function, Deno)
+//
+// 1) La app la llama después de un mensaje, gasto, cambio o evento nuevo
+//    → avisa al resto de la familia.
+// 2) Una tarea programada la llama cada tarde → recordatorios de mañana
+//    (cambio de casa, cosas para llevar y citas).
+//
+// Secretos necesarios (Edge Functions → Secrets):
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, CRON_SECRET
+// =====================================================================
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
+const APP_NAME = Deno.env.get("APP_NAME") ?? "App Familia";
+const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+webpush.setVapidDetails(
+  `mailto:${Deno.env.get("VAPID_EMAIL") ?? "avisos@trecchi.com"}`,
+  Deno.env.get("VAPID_PUBLIC_KEY")!,
+  Deno.env.get("VAPID_PRIVATE_KEY")!,
+);
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+type Pref = "messages" | "expenses" | "changes" | "calendar" | "reminders";
+type Member = { user_id: string; display_name: string; role: string; access: string; notify_prefs: Record<string, boolean> | null };
+type Payload = { title: string; body: string; url: string; tag?: string };
+
+// ---------- Envío ----------
+
+async function membersOf(familyId: string): Promise<Member[]> {
+  const { data } = await db.from("family_members").select("user_id, display_name, role, access, notify_prefs").eq("family_id", familyId);
+  return (data ?? []) as Member[];
+}
+
+async function sendTo(familyId: string, recipients: Member[], pref: Pref, payload: Payload) {
+  const ids = recipients.filter((m) => m.notify_prefs?.[pref] !== false).map((m) => m.user_id);
+  if (ids.length === 0) return 0;
+  const { data: subs } = await db.from("push_subscriptions").select("*").eq("family_id", familyId).in("user_id", ids);
+  let sent = 0;
+  await Promise.all(
+    (subs ?? []).map(async (s) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify(payload),
+          { TTL: 60 * 60 * 12 },
+        );
+        sent++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      }
+    }),
+  );
+  return sent;
+}
+
+// ---------- Fechas (hora de Madrid) ----------
+
+const todayMadrid = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(new Date());
+const utc = (s: string) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const addDays = (s: string, n: number) => new Date(utc(s) + n * 86400000).toISOString().slice(0, 10);
+const nice = (s: string) =>
+  new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(utc(s));
+const euro = (n: number) => new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n);
+
+const PRESETS: Record<string, string> = {
+  alternate_weeks: "AAAAAAABBBBBBB",
+  alternate_weekends: "AAAABBBAAAAAAA",
+  "2-2-3": "AABBAAABBAABBB",
+  "2-2-5-5": "AABBAAAAABBBBB",
+  sole: "AAAAAAAAAAAAAA",
+};
+
+// deno-lint-ignore no-explicit-any
+function guardianOn(f: any, changes: any[], day: string): string | null {
+  const ch = changes.find((c) => c.start_date <= day && day <= c.end_date);
+  if (ch) return ch.guardian;
+  if (f.custody_type === "none" || !f.custody_anchor || !f.custody_first) return null;
+  const cycle = f.custody_cycle || PRESETS[f.custody_type];
+  if (!cycle || cycle.length !== 14) return null;
+  const diff = Math.round((utc(day) - utc(f.custody_anchor)) / 86400000);
+  const idx = ((diff % 14) + 14) % 14;
+  return cycle[idx] === "A" ? f.custody_first : f.custody_first === "mama" ? "papa" : "mama";
+}
+
+// ---------- Avisos al momento ----------
+
+async function onEvent(callerId: string, type: string, id: string) {
+  const tables: Record<string, string> = {
+    message: "messages",
+    expense: "expenses",
+    expense_answer: "expenses",
+    change: "custody_changes",
+    change_answer: "custody_changes",
+    event: "events",
+  };
+  const table = tables[type];
+  if (!table) return json({ error: "Tipo desconocido" }, 400);
+  const { data: row } = await db.from(table).select("*").eq("id", id).single();
+  if (!row) return json({ error: "No encontrado" }, 404);
+
+  const members = await membersOf(row.family_id);
+  const caller = members.find((m) => m.user_id === callerId);
+  if (!caller) return json({ error: "No perteneces a esta familia" }, 403);
+
+  const others = members.filter((m) => m.user_id !== callerId);
+  const parents = others.filter((m) => m.role !== "otro" && m.access === "full");
+  const nameOf = (uid: string) => members.find((m) => m.user_id === uid)?.display_name ?? "Alguien";
+  const guardianName = (g: string) => members.find((m) => m.role === g)?.display_name ?? (g === "mama" ? "mamá" : "papá");
+  let sent = 0;
+
+  if (type === "message" && row.sender === callerId) {
+    sent = await sendTo(row.family_id, others.filter((m) => m.access === "full"), "messages", {
+      title: `${caller.display_name} · ${APP_NAME}`,
+      body: row.body || "📷 Foto",
+      url: "/mensajes",
+      tag: `msg-${row.family_id}`,
+    });
+  } else if (type === "expense" && row.created_by === callerId && row.status === "pending") {
+    sent = await sendTo(row.family_id, parents, "expenses", {
+      title: row.is_settlement ? "Confirma un pago" : "Gasto por aprobar",
+      body: row.is_settlement ? `${caller.display_name} te ha enviado ${euro(Number(row.amount))}` : `${row.concept} · ${euro(Number(row.amount))} · pagó ${nameOf(row.paid_by)}`,
+      url: "/gastos",
+    });
+  } else if (type === "expense_answer" && row.created_by !== callerId && row.status !== "pending") {
+    const ok = row.status === "approved";
+    sent = await sendTo(row.family_id, members.filter((m) => m.user_id === row.created_by), "expenses", {
+      title: row.is_settlement ? (ok ? "Pago confirmado" : "Pago no recibido") : ok ? "Gasto aprobado" : "Gasto rechazado",
+      body: `${row.concept} · ${euro(Number(row.amount))} · por ${caller.display_name}`,
+      url: "/gastos",
+    });
+  } else if (type === "change" && row.requested_by === callerId && row.status === "pending") {
+    const range = row.start_date === row.end_date ? nice(row.start_date) : `${nice(row.start_date)} – ${nice(row.end_date)}`;
+    sent = await sendTo(row.family_id, parents, "changes", {
+      title: "Propuesta de cambio de custodia",
+      body: `${caller.display_name} propone: ${range} con ${guardianName(row.guardian)}${row.reason ? ` (${row.reason})` : ""}`,
+      url: "/calendario",
+    });
+  } else if (type === "change_answer" && row.requested_by !== callerId && row.status !== "pending") {
+    sent = await sendTo(row.family_id, members.filter((m) => m.user_id === row.requested_by), "changes", {
+      title: row.status === "approved" ? "Cambio aceptado" : "Cambio rechazado",
+      body: `${caller.display_name} ha ${row.status === "approved" ? "aceptado" : "rechazado"} el cambio del ${nice(row.start_date)}`,
+      url: "/calendario",
+    });
+  } else if (type === "event" && row.created_by === callerId) {
+    sent = await sendTo(row.family_id, others.filter((m) => ["full", "care", "calendar"].includes(m.access)), "calendar", {
+      title: "Nuevo en el calendario",
+      body: `${row.title} · ${nice(row.date)}${row.time ? ` ${row.time}` : ""}`,
+      url: "/calendario",
+    });
+  }
+  return json({ sent });
+}
+
+// ---------- Recordatorios de cada tarde ----------
+
+async function daily() {
+  const today = todayMadrid();
+  const tomorrow = addDays(today, 1);
+  const { data: families } = await db.from("families").select("*");
+  let sent = 0;
+
+  for (const f of families ?? []) {
+    const members = await membersOf(f.id);
+    const people = members.filter((m) => ["full", "care", "calendar"].includes(m.access));
+    if (people.length === 0) continue;
+    const guardianName = (g: string) => members.find((m) => m.role === g)?.display_name ?? (g === "mama" ? "mamá" : "papá");
+
+    // ¿Mañana cambian de casa?
+    const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+    const gToday = guardianOn(f, changes ?? [], today);
+    const gTomorrow = guardianOn(f, changes ?? [], tomorrow);
+    if (gToday && gTomorrow && gToday !== gTomorrow) {
+      const { data: pack } = await db.from("tasks").select("title").eq("family_id", f.id).eq("kind", "pack").eq("done", false);
+      const items = (pack ?? []).map((p) => p.title);
+      sent += await sendTo(f.id, people, "reminders", {
+        title: "Mañana, cambio de casa",
+        body: `Pasan con ${guardianName(gTomorrow)}${f.handover_time ? ` a las ${f.handover_time}` : ""}.${items.length ? ` Para llevar: ${items.slice(0, 5).join(", ")}.` : ""}`,
+        url: "/",
+        tag: `handover-${f.id}`,
+      });
+    }
+
+    // Citas y planes de mañana
+    const { data: events } = await db.from("events").select("title, time, child_id").eq("family_id", f.id).eq("date", tomorrow).order("time", { nullsFirst: true });
+    if (events && events.length > 0) {
+      const { data: kids } = await db.from("children").select("id, name").eq("family_id", f.id);
+      const kid = (id: string | null) => kids?.find((k) => k.id === id)?.name;
+      const lines = events.slice(0, 4).map((e) => `${e.time ? `${e.time} ` : ""}${e.title}${kid(e.child_id) ? ` (${kid(e.child_id)})` : ""}`);
+      sent += await sendTo(f.id, people, "reminders", {
+        title: events.length === 1 ? "Mañana tenéis…" : `Mañana: ${events.length} cosas`,
+        body: lines.join(" · ") + (events.length > 4 ? " …" : ""),
+        url: "/calendario",
+        tag: `tomorrow-${f.id}`,
+      });
+    }
+  }
+  return json({ sent, today, tomorrow });
+}
+
+// ---------- Entrada ----------
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (!SERVICE_KEY) return json({ error: "Falta la clave de servicio en la función" }, 500);
+  try {
+    const body = await req.json().catch(() => ({}));
+
+    if (body.type === "daily") {
+      if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) return json({ error: "No autorizado" }, 401);
+      return await daily();
+    }
+
+    const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
+    const { data: auth } = await db.auth.getUser(token);
+    if (!auth?.user) return json({ error: "No autorizado" }, 401);
+    return await onEvent(auth.user.id, String(body.type), String(body.id));
+  } catch (e) {
+    return json({ error: String(e) }, 500);
+  }
+});
