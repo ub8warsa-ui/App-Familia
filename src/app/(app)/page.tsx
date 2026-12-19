@@ -1,71 +1,98 @@
-import Link from "next/link";
-import { Avatar, Card, DemoBanner } from "@/components/ui";
-import { DEMO_TODAY, custody, expenses, euro, family, guardianOn, upcoming } from "@/lib/demo-data";
+"use client";
 
-const barColor = { papa: "bg-papa", mama: "bg-mama", pet: "bg-pet" } as const;
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useFamily } from "@/components/FamilyProvider";
+import { InviteCard } from "@/components/InviteCard";
+import { Avatar, Button, Card, Empty, roleLabel } from "@/components/ui";
+import { euro, fmt, fromIso, guardianOn, iso, nextHandover, relativeDay, today } from "@/lib/dates";
+import { supabase } from "@/lib/supabase";
+import type { Expense, FamilyEvent, Guardian } from "@/lib/types";
 
 export default function HoyPage() {
-  const today = DEMO_TODAY;
-  const guardian = guardianOn(today);
-  const withWho = guardian === "mama" ? "mamá" : "papá";
-  const other = guardian === "mama" ? "papá" : "mamá";
-  const dateLabel = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" }).format(today);
-  const pending = expenses.find((e) => e.status === "pending");
-  const kids = family.kids.map((k) => k.name).join(" y ");
+  const { family, me, members, children, userId } = useFamily();
+  const [events, setEvents] = useState<FamilyEvent[] | null>(null);
+  const [pending, setPending] = useState<Expense[]>([]);
+
+  const t = today();
+  const guardian = guardianOn(family, t);
+
+  useEffect(() => {
+    supabase
+      .from("events")
+      .select("*")
+      .eq("family_id", family.id)
+      .gte("date", iso(t))
+      .order("date")
+      .order("time", { nullsFirst: true })
+      .limit(5)
+      .then(({ data }) => setEvents((data ?? []) as FamilyEvent[]));
+    supabase
+      .from("expenses")
+      .select("*")
+      .eq("family_id", family.id)
+      .eq("status", "pending")
+      .neq("created_by", userId)
+      .then(({ data }) => setPending((data ?? []) as Expense[]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [family.id, userId]);
+
+  const nameOf = (g: Guardian) => members.find((m) => m.role === g)?.display_name ?? roleLabel[g];
+  const childName = (id: string | null) => children.find((c) => c.id === id)?.name;
+  const kidsLabel =
+    children.length === 0 ? "Los niños" : children.length === 1 ? children[0].name : children.map((c) => c.name).join(" y ");
+  const handoverDay = nextHandover(t);
+  const other: Guardian | null = guardian ? (guardian === "mama" ? "papa" : "mama") : null;
 
   return (
     <>
-      <header className="flex items-center justify-between">
-        <div>
-          <p className="text-[13px] font-semibold text-muted first-letter:uppercase">{dateLabel}</p>
-          <h1 className="text-[26px] font-extrabold tracking-tight">Hola, {family.me.name}</h1>
-        </div>
-        <button
-          aria-label="Avisos"
-          className="relative flex h-11 w-11 items-center justify-center rounded-full bg-white"
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-          </svg>
-          <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-papa" />
-        </button>
+      <header>
+        <p className="text-[13px] font-semibold text-muted first-letter:uppercase">
+          {fmt(t, { weekday: "long", day: "numeric", month: "long" })}
+        </p>
+        <h1 className="text-[26px] font-extrabold tracking-tight">Hola, {me.display_name}</h1>
       </header>
 
-      <DemoBanner />
-
-      <section className={`flex flex-col gap-3.5 rounded-[22px] p-[18px] text-white ${guardian === "mama" ? "bg-mama" : "bg-papa"}`}>
-        <h2 className="text-xs font-bold tracking-wider uppercase opacity-90">¿Dónde están hoy?</h2>
-        <div className="flex items-center gap-3">
-          <div className="flex">
-            {family.kids.map((k, i) => (
-              <div key={k.id} className={`rounded-full border-2 border-white/0 ${i > 0 ? "-ml-2.5" : ""}`}>
-                <Avatar initial={k.initial} tone={i === 0 ? "mama" : "papa"} size={44} />
+      {guardian && (
+        <section className={`flex flex-col gap-3.5 rounded-[22px] p-[18px] text-white ${guardian === "mama" ? "bg-mama" : "bg-papa"}`}>
+          <h2 className="text-xs font-bold tracking-wider uppercase opacity-90">¿Dónde están hoy?</h2>
+          <div className="flex items-center gap-3">
+            {children.length > 0 && (
+              <div className="flex">
+                {children.slice(0, 3).map((c, i) => (
+                  <div key={c.id} className={i > 0 ? "-ml-2.5" : ""}>
+                    <Avatar name={c.name} tone={i % 2 === 0 ? "mama" : "papa"} size={44} />
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
+            <div>
+              <p className="text-lg leading-tight font-extrabold">
+                {kidsLabel}, con {nameOf(guardian)}
+              </p>
+              <p className="mt-0.5 text-[13px] opacity-90">Semana de {roleLabel[guardian]}</p>
+            </div>
           </div>
-          <div>
-            <p className="text-lg font-extrabold">{kids}, con {withWho}</p>
-            <p className="text-[13px] opacity-90">Semana de {withWho} · hasta mañana</p>
-          </div>
-        </div>
-        <p className="flex items-center gap-2.5 rounded-[14px] bg-white/15 px-3 py-2.5 text-[13px] font-semibold">
-          <span aria-hidden="true">→</span> {custody.handover} · cambio a casa de {other}
-        </p>
-      </section>
+          {other && (
+            <p className="rounded-[14px] bg-white/15 px-3 py-2.5 text-[13px] font-semibold">
+              → {relativeDay(handoverDay)}
+              {family.handover_time ? ` ${family.handover_time}` : ""} · cambio a casa de {nameOf(other)}
+            </p>
+          )}
+        </section>
+      )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Card className="rounded-[18px] p-3.5">
-          <p className="text-xs font-semibold text-muted">¿Quién recoge?</p>
-          <p className="mt-1 text-[15px] font-extrabold">Papá</p>
-          <p className="text-xs text-muted">Domingo, 18:00</p>
+      {children.length === 0 && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-base font-extrabold">Empieza por aquí</h2>
+          <p className="text-sm text-muted">Añade a tus hijos (y mascotas) para organizar su calendario, fichas y gastos.</p>
+          <Link href="/familia" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">
+            Añadir hijos
+          </Link>
         </Card>
-        <Card className="rounded-[18px] p-3.5">
-          <p className="text-xs font-semibold text-muted">Próxima cita médica</p>
-          <p className="mt-1 text-[15px] font-extrabold">Martina</p>
-          <p className="text-xs text-muted">Martes 9:30 · Pediatra</p>
-        </Card>
-      </div>
+      )}
+
+      {members.length === 1 && <InviteCard />}
 
       <Card className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
@@ -74,36 +101,49 @@ export default function HoyPage() {
             Ver calendario
           </Link>
         </div>
-        {upcoming.map((e) => (
-          <div key={e.title} className="flex items-center gap-3">
-            <div className={`h-9 w-1 rounded ${barColor[e.color]}`} />
-            <div>
-              <p className="text-sm font-bold">{e.title}</p>
-              <p className="text-xs text-muted">
-                {e.when} · {e.detail}
-              </p>
-            </div>
-          </div>
-        ))}
-      </Card>
-
-      <Card className="flex flex-col gap-2.5">
-        <h2 className="text-base font-extrabold">Tengo pendiente</h2>
-        <label className="flex min-h-8 items-center gap-2.5 text-sm">
-          <input type="checkbox" className="h-5 w-5 accent-ink" /> Preparar mochila y medicina de Martina
-        </label>
-        {pending && (
-          <Link
-            href="/gastos"
-            className="flex min-h-11 items-center justify-between rounded-xl bg-papa-soft px-3 py-2.5"
-          >
-            <span className="text-[13px] font-semibold">
-              {family.other.name} pide aprobar: {pending.name.toLowerCase()}
-            </span>
-            <span className="text-[13px] font-extrabold">{euro(pending.amount)}</span>
-          </Link>
+        {events === null ? (
+          <Empty>Cargando…</Empty>
+        ) : events.length === 0 ? (
+          <Empty>No hay nada apuntado. Añade citas, extraescolares o cumpleaños desde el calendario.</Empty>
+        ) : (
+          events.map((e) => {
+            const g = guardianOn(family, fromIso(e.date));
+            return (
+              <div key={e.id} className="flex items-center gap-3">
+                <div className={`h-9 w-1 shrink-0 rounded ${g === "papa" ? "bg-papa" : g === "mama" ? "bg-mama" : "bg-pet"}`} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold">{e.title}</p>
+                  <p className="text-xs text-muted">
+                    {relativeDay(fromIso(e.date))}
+                    {e.time ? ` ${e.time}` : ""}
+                    {childName(e.child_id) ? ` · ${childName(e.child_id)}` : ""}
+                  </p>
+                </div>
+              </div>
+            );
+          })
         )}
       </Card>
+
+      {pending.length > 0 && (
+        <Card className="flex flex-col gap-2.5">
+          <h2 className="text-base font-extrabold">Tengo pendiente</h2>
+          {pending.map((x) => (
+            <Link
+              key={x.id}
+              href="/gastos"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-papa-soft px-3 py-2.5"
+            >
+              <span className="text-[13px] font-semibold">Aprobar gasto: {x.concept}</span>
+              <span className="text-[13px] font-extrabold">{euro(Number(x.amount))}</span>
+            </Link>
+          ))}
+        </Card>
+      )}
+
+      <Button variant="ghost" className="self-center text-muted" onClick={() => supabase.auth.signOut()}>
+        Cerrar sesión
+      </Button>
     </>
   );
 }
