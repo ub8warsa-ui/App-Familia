@@ -10,18 +10,36 @@ self.addEventListener("push", (e) => {
     d = { title: "Aviso", body: e.data ? e.data.text() : "" };
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || "Aviso", {
-      body: d.body || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      tag: d.tag,
-      data: { url: d.url || "/" },
-    }),
+    (async () => {
+      await self.registration.showNotification(d.title || "Aviso", {
+        body: d.body || "",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: d.tag,
+        data: { url: d.url || "/" },
+      });
+      await updateBadge(1);
+    })(),
   );
 });
 
+/* Numerito rojo en el icono de la app: cuántos avisos hay sin abrir */
+async function updateBadge(min = 0) {
+  if (!self.navigator.setAppBadge) return;
+  try {
+    const n = Math.max((await self.registration.getNotifications()).length, min);
+    if (n > 0) await self.navigator.setAppBadge(n);
+    else await self.navigator.clearAppBadge();
+  } catch {
+    /* sin numerito en este móvil */
+  }
+}
+
+self.addEventListener("notificationclose", (e) => e.waitUntil(updateBadge()));
+
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  updateBadge();
   const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
