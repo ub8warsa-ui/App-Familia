@@ -59,7 +59,31 @@ export type NotifyType = "message" | "expense" | "expense_answer" | "change" | "
 /** Avisa al resto de la familia (en segundo plano; si falla, no molesta) */
 export function notify(type: NotifyType, id: string | undefined | null) {
   if (!id) return;
-  supabase.functions.invoke("avisos", { body: { type, id } }).catch(() => {});
+  callAvisos({ type, id }).catch(() => {});
+}
+
+/** Sesión con el permiso al día (en iPhone, la app instalada a veces se queda con uno caducado) */
+async function freshToken(force = false) {
+  const { data } = await supabase.auth.getSession();
+  let session = data.session;
+  if (force || !session || (session.expires_at ?? 0) * 1000 < Date.now() + 60_000) {
+    session = (await supabase.auth.refreshSession()).data.session ?? session;
+  }
+  return session?.access_token ?? null;
+}
+
+/** Llama a la función de avisos; si el permiso estaba caducado, lo renueva y repite una vez */
+async function callAvisos<T = unknown>(body: Record<string, unknown>): Promise<T> {
+  for (const force of [false, true]) {
+    const token = await freshToken(force);
+    if (!token) throw new Error("Vuelve a iniciar sesión.");
+    const { data, error } = await supabase.functions.invoke("avisos", { body, headers: { Authorization: `Bearer ${token}` } });
+    const status = (error as { context?: { status?: number } } | null)?.context?.status;
+    if (error && status === 401 && !force) continue;
+    if (error) throw error;
+    return data as T;
+  }
+  throw new Error("No autorizado");
 }
 
 export type TestResult = { sent: number; registered: boolean; errors: { host: string; code: number | null; detail: string }[] };
@@ -69,7 +93,5 @@ export async function testPush(): Promise<TestResult> {
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return { sent: 0, registered: false, errors: [] };
-  const { data, error } = await supabase.functions.invoke("avisos", { body: { type: "test", endpoint: sub.endpoint } });
-  if (error) throw error;
-  return data as TestResult;
+  return callAvisos<TestResult>({ type: "test", endpoint: sub.endpoint });
 }

@@ -289,8 +289,11 @@ Deno.serve(async (req) => {
     }
 
     const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
-    const { data: auth } = await db.auth.getUser(token);
-    if (!auth?.user) return json({ error: "No autorizado" }, 401);
+    const { data: auth, error: authError } = await db.auth.getUser(token);
+    if (!auth?.user) {
+      console.error(`Llamada sin sesión válida (${body.type}): ${authError?.message ?? "sin token"}`);
+      return json({ error: "No autorizado" }, 401);
+    }
     if (body.type === "test") return await testPush(auth.user.id, String(body.endpoint ?? ""));
     return await onEvent(auth.user.id, String(body.type), String(body.id));
   } catch (e) {
