@@ -64,29 +64,56 @@ async function familyName(familyId: string) {
   return familyNames.get(familyId)!;
 }
 
+type Sub = { endpoint: string; p256dh: string; auth: string };
+type SendError = { host: string; code: number | null; detail: string };
+
+/** Envía a una lista de móviles. Borra los que ya no existen y devuelve los errores */
+async function sendSubs(subs: Sub[], payload: Payload) {
+  let sent = 0;
+  const errors: SendError[] = [];
+  await Promise.all(
+    subs.map(async (s) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify(payload),
+          { TTL: 60 * 60 * 12, urgency: "high" },
+        );
+        sent++;
+      } catch (e) {
+        const err = e as { statusCode?: number; body?: string; message?: string };
+        const code = err.statusCode ?? null;
+        const host = new URL(s.endpoint).host;
+        const detail = String(err.body || err.message || e).slice(0, 300);
+        console.error(`Aviso no enviado a ${host}: ${code} ${detail}`);
+        errors.push({ host, code, detail });
+        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      }
+    }),
+  );
+  return { sent, errors };
+}
+
 async function sendTo(familyId: string, recipients: Member[], pref: Pref, payload: Payload) {
   const ids = recipients.filter((m) => m.notify_prefs?.[pref] !== false).map((m) => m.user_id);
   if (ids.length === 0) return 0;
   // Los móviles son de la persona: le llegan los avisos de todas sus familias
   const { data: subs } = await db.from("push_subscriptions").select("*").in("user_id", ids);
   payload = { ...payload, title: `${payload.title} · ${await familyName(familyId)}` };
-  let sent = 0;
-  await Promise.all(
-    (subs ?? []).map(async (s) => {
-      try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(payload),
-          { TTL: 60 * 60 * 12 },
-        );
-        sent++;
-      } catch (e) {
-        const code = (e as { statusCode?: number }).statusCode;
-        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
-      }
-    }),
-  );
-  return sent;
+  return (await sendSubs((subs ?? []) as Sub[], payload)).sent;
+}
+
+/** Aviso de prueba a un móvil concreto de quien lo pide */
+async function testPush(userId: string, endpoint: string) {
+  const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", userId).eq("endpoint", endpoint);
+  if (!subs || subs.length === 0) return json({ sent: 0, registered: false, errors: [] });
+  const r = await sendSubs(subs as Sub[], {
+    title: "Aviso de prueba",
+    body: "Si ves esto, los avisos funcionan en este móvil.",
+    url: "/ajustes",
+    tag: "prueba",
+  });
+  return json({ ...r, registered: true });
 }
 
 // ---------- Fechas (hora de Madrid) ----------
@@ -264,6 +291,7 @@ Deno.serve(async (req) => {
     const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
     const { data: auth } = await db.auth.getUser(token);
     if (!auth?.user) return json({ error: "No autorizado" }, 401);
+    if (body.type === "test") return await testPush(auth.user.id, String(body.endpoint ?? ""));
     return await onEvent(auth.user.id, String(body.type), String(body.id));
   } catch (e) {
     return json({ error: String(e) }, 500);

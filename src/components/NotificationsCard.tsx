@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { disablePush, enablePush, pushState, type PushState } from "@/lib/push";
+import { disablePush, enablePush, pushState, testPush, type PushState } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
 import { useFamily } from "./FamilyProvider";
 import { Button, Card, ErrorText } from "./ui";
@@ -19,6 +19,7 @@ export function NotificationsCard() {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
   const prefs = me.notify_prefs ?? {};
 
   useEffect(() => {
@@ -43,6 +44,33 @@ export function NotificationsCard() {
     await disablePush();
     setState(await pushState());
     setBusy(false);
+  }
+
+  async function runTest() {
+    setBusy(true);
+    setTest(null);
+    try {
+      const r = await testPush();
+      if (r.sent > 0) {
+        setTest({ ok: true, text: "Enviado. Debería llegarte en unos segundos. Si no aparece, el móvil está bloqueando los avisos (mira abajo)." });
+      } else if (!r.registered) {
+        // Este móvil no estaba guardado: lo volvemos a apuntar
+        await enablePush(family.id);
+        const again = await testPush();
+        setTest(
+          again.sent > 0
+            ? { ok: true, text: "Este móvil no estaba bien apuntado. Ya está arreglado: debería llegarte el aviso ahora." }
+            : { ok: false, text: `No se ha podido enviar (${again.errors[0]?.code ?? "sin registro"}).` },
+        );
+      } else {
+        const e = r.errors[0];
+        setTest({ ok: false, text: `El servicio de avisos (${e?.host}) ha respondido ${e?.code ?? "con un error"}: ${e?.detail ?? ""}` });
+      }
+    } catch (e) {
+      setTest({ ok: false, text: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function toggle(key: string) {
@@ -78,6 +106,24 @@ export function NotificationsCard() {
           <p className="text-sm font-bold text-pet-ink">✓ Avisos activados</p>
           <button onClick={turnOff} disabled={busy} className="py-2 text-[13px] font-bold text-muted">Desactivar</button>
         </div>
+      )}
+      {state === "on" && (
+        <button onClick={runTest} disabled={busy} className="h-11 rounded-xl border border-line text-sm font-bold">
+          {busy ? "Enviando…" : "Probar en este móvil"}
+        </button>
+      )}
+      {test && (
+        <p className={`rounded-xl p-3 text-[13px] ${test.ok ? "bg-pet-soft text-pet-ink" : "bg-alert-soft text-alert-ink"}`}>{test.text}</p>
+      )}
+      {(state === "on" || state === "denied") && /Android/i.test(typeof navigator === "undefined" ? "" : navigator.userAgent) && (
+        <details className="text-[13px] text-muted">
+          <summary className="cursor-pointer py-1 font-bold">¿No te llegan en Android?</summary>
+          <ol className="mt-1 list-decimal pl-5">
+            <li>Ajustes del móvil → <b>Aplicaciones</b> → <b>Chrome</b> (o la app instalada) → <b>Notificaciones</b>: actívalas todas.</li>
+            <li>En esa misma pantalla → <b>Batería</b>: elige <b>Sin restricciones</b>.</li>
+            <li>Quita el modo <b>No molestar</b> y el ahorro de batería extremo.</li>
+          </ol>
+        </details>
       )}
       <ErrorText>{error}</ErrorText>
 

@@ -61,3 +61,15 @@ export function notify(type: NotifyType, id: string | undefined | null) {
   if (!id) return;
   supabase.functions.invoke("avisos", { body: { type, id } }).catch(() => {});
 }
+
+export type TestResult = { sent: number; registered: boolean; errors: { host: string; code: number | null; detail: string }[] };
+
+/** Manda un aviso de prueba solo a este móvil y devuelve qué ha pasado */
+export async function testPush(): Promise<TestResult> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return { sent: 0, registered: false, errors: [] };
+  const { data, error } = await supabase.functions.invoke("avisos", { body: { type: "test", endpoint: sub.endpoint } });
+  if (error) throw error;
+  return data as TestResult;
+}
