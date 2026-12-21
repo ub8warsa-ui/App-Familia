@@ -98,6 +98,7 @@ export default function AjustesPage() {
       <Button variant="secondary" onClick={() => supabase.auth.signOut()}>
         Cerrar sesión
       </Button>
+      <p className="text-center text-xs text-muted">Versión {process.env.NEXT_PUBLIC_APP_VERSION}</p>
     </>
   );
 }
