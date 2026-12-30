@@ -801,6 +801,26 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
   const partnerRel = d.partners.find((x) => x.id === person.id)?.rel;
   const isMyParent = d.myParents.includes(person.id);
   const isMyChild = d.myChildren.includes(person.id);
+  // El otro progenitor de un hijo tuyo (se puede cambiar)
+  const otherRel = isMyChild ? net.relations.find((r) => r.kind === "parent" && r.b === person.id && r.a !== me.id) : undefined;
+  const [otherParent, setOtherParent] = useState<string>(otherRel?.a ?? "none");
+  const myWord = net.relations.find((r) => r.kind === "parent" && r.a === me.id && r.b === person.id)?.word ?? "papá";
+  const otherOptions = [
+    ...d.partners.map((x) => ({ id: x.id, label: `${net.people.get(x.id)?.name ?? ""}${x.rel.status === "separated" ? " (expareja)" : ""}` })),
+    ...(otherRel && !d.partners.some((x) => x.id === otherRel.a) ? [{ id: otherRel.a, label: net.people.get(otherRel.a)?.name ?? "" }] : []),
+  ];
+  async function changeOtherParent() {
+    // Primero se quita el anterior y se pone el nuevo; si falla, se vuelve a poner el anterior
+    if (otherRel) await call("remove_relation", { p_id: otherRel.id });
+    if (otherParent !== "none") {
+      try {
+        await call("add_relation", { p_kind: "parent", p_a: otherParent, p_b: person.id, p_word: myWord === "papá" ? "mamá" : "papá" });
+      } catch (e) {
+        if (otherRel) await call("add_relation", { p_kind: "parent", p_a: otherRel.a, p_b: person.id, p_word: otherRel.word });
+        throw e;
+      }
+    }
+  }
   const mine = net.relations.filter((r) => (r.a === person.id && r.b === me.id) || (r.b === person.id && r.a === me.id) || (r.kind === "other" && r.a === person.id));
   const sharedKids = partnerRel ? d.myChildren.filter((c) => d.parentsOf(c).includes(person.id)) : [];
   const canEdit = !person.user_id;
@@ -885,6 +905,20 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
           </Card>
         )}
         {person.user_id && <p className="text-sm font-bold text-pet-ink">✓ {person.name} ya usa la app</p>}
+
+        {isMyChild && (
+          <Card className="flex flex-col gap-2">
+            <p className="text-sm font-bold">Su otro progenitor</p>
+            <Select value={otherParent} onChange={(e) => setOtherParent(e.target.value)} aria-label="Su otro progenitor">
+              {otherOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              <option value="none">Nadie / sin poner</option>
+            </Select>
+            {otherParent !== (otherRel?.a ?? "none") && (
+              <Button disabled={busy} onClick={() => run(changeOtherParent)}>Guardar</Button>
+            )}
+            <p className="text-xs text-muted">Para elegir a alguien que no sale, añádelo antes como pareja o expareja.</p>
+          </Card>
+        )}
 
         {partnerRel && (
           <Card className="flex flex-col gap-2">
