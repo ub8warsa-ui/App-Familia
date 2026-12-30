@@ -119,3 +119,6 @@ export function PlusIcon() {
 }
 
 export const roleLabel = { mama: "mamá", papa: "papá", cuida: "familiar que cuida", otro: "familiar" } as const;
+
+/** Cómo se presenta a alguien: su papel propio si lo tiene (Mamá, Abuela tutora…) o el genérico */
+export const memberRole = (m: { role: keyof typeof roleLabel; label?: string | null }) => m.label?.trim() || roleLabel[m.role];

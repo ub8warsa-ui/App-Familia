@@ -19,6 +19,7 @@ export default function AjustesPage() {
   const [turns, setTurns] = useState<TurnsDraft>({ days: family.care_turn_days, order: people.map((p) => p.user_id) });
   const [familyName, setFamilyName] = useState(family.name);
   const [myName, setMyName] = useState(me.display_name);
+  const [myLabel, setMyLabel] = useState(me.label ?? "");
   const [draft, setDraft] = useState<CustodyDraft>({
     custody_type: family.custody_type,
     custody_cycle: family.custody_cycle || presetFor(family.custody_type).cycle,
@@ -59,7 +60,11 @@ export default function AjustesPage() {
           region: draft.region || null,
         })
         .eq("id", family.id) : Promise.resolve({ error: null }),
-      supabase.from("family_members").update({ display_name: myName }).eq("family_id", family.id).eq("user_id", userId),
+      supabase
+        .from("family_members")
+        .update({ display_name: myName, label: myLabel.trim() || null })
+        .eq("family_id", family.id)
+        .eq("user_id", userId),
     ]);
     setBusy(false);
     if (a.error || b.error) return setError(errorMessage(a.error || b.error));
@@ -86,6 +91,9 @@ export default function AjustesPage() {
         )}
         <Field label="Tu nombre">
           <Input value={myName} onChange={(e) => setMyName(e.target.value)} />
+        </Field>
+        <Field label="¿Cómo te llaman aquí? (opcional)">
+          <Input value={myLabel} onChange={(e) => setMyLabel(e.target.value)} maxLength={30} placeholder="Ej. Mamá, Abuelo, Tutora" />
         </Field>
       </Card>
 

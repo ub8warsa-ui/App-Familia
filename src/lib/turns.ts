@@ -1,5 +1,5 @@
 import { addDays, fromIso, iso } from "./dates";
-import type { Family, Member } from "./types";
+import type { Family, Member, TurnChange } from "./types";
 
 /** Quién entra en los turnos: los que cuidan con acceso completo, en el orden elegido */
 export function rotation(family: Family, members: Member[]): Member[] {
@@ -12,10 +12,19 @@ export function rotation(family: Family, members: Member[]): Member[] {
 
 const DAY = 86_400_000;
 
-export type Turn = { member: Member; start: Date; end: Date; index: number };
+export type Turn = { member: Member; start: Date; end: Date; index: number; change?: TurnChange };
 
-/** El turno que cubre un día: quién cuida y desde/hasta cuándo */
-export function turnOn(family: Family, members: Member[], d: Date): Turn | null {
+/** El turno que cubre un día: quién cuida y desde/hasta cuándo (con los cambios aprobados) */
+export function turnOn(family: Family, members: Member[], d: Date, changes: TurnChange[] = []): Turn | null {
+  const base = baseTurn(family, members, d);
+  const key = iso(d);
+  const ch = changes.find((c) => c.status === "approved" && c.start_date <= key && key <= c.end_date);
+  const cover = ch && members.find((m) => m.user_id === ch.covered_by);
+  if (ch && cover) return { member: cover, start: fromIso(ch.start_date), end: fromIso(ch.end_date), index: base?.index ?? 0, change: ch };
+  return base;
+}
+
+function baseTurn(family: Family, members: Member[], d: Date): Turn | null {
   const list = rotation(family, members);
   const days = family.care_turn_days;
   if (!days || list.length === 0 || !family.care_anchor) return null;
@@ -27,21 +36,21 @@ export function turnOn(family: Family, members: Member[], d: Date): Turn | null 
 }
 
 /** El siguiente turno después del actual */
-export function nextTurn(family: Family, members: Member[], d: Date): Turn | null {
-  const now = turnOn(family, members, d);
+export function nextTurn(family: Family, members: Member[], d: Date, changes: TurnChange[] = []): Turn | null {
+  const now = turnOn(family, members, d, changes);
   if (!now || rotation(family, members).length < 2) return null;
-  return turnOn(family, members, addDays(now.end, 1));
+  return turnOn(family, members, addDays(now.end, 1), changes);
 }
 
 /** Próximos turnos de una persona (para «¿cuándo me toca?») */
-export function myNextTurn(family: Family, members: Member[], userId: string, from: Date): Turn | null {
+export function myNextTurn(family: Family, members: Member[], userId: string, from: Date, changes: TurnChange[] = []): Turn | null {
   const days = family.care_turn_days ?? 0;
   const n = rotation(family, members).length;
   if (!days || !n) return null;
-  let t = turnOn(family, members, from);
-  for (let i = 0; t && i <= n; i++) {
+  let t = turnOn(family, members, from, changes);
+  for (let i = 0; t && i <= n + changes.length + 1; i++) {
     if (t.member.user_id === userId && t.end >= from) return t;
-    t = turnOn(family, members, addDays(t.end, 1));
+    t = turnOn(family, members, addDays(t.end, 1), changes);
   }
   return null;
 }

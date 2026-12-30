@@ -43,7 +43,7 @@ const CORS = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-type Pref = "messages" | "expenses" | "changes" | "calendar" | "reminders";
+type Pref = "messages" | "expenses" | "changes" | "calendar" | "reminders" | "meds";
 type Member = { user_id: string; display_name: string; role: string; access: string; notify_prefs: Record<string, boolean> | null };
 type Payload = { title: string; body: string; url: string; tag?: string };
 
@@ -142,8 +142,11 @@ const PRESETS: Record<string, string> = {
 
 // Cuidado de un mayor: quién tiene el turno un día (mismo cálculo que la app)
 // deno-lint-ignore no-explicit-any
-function turnOn(f: any, members: Member[], day: string): Member | null {
+function turnOn(f: any, members: Member[], day: string, changes: any[] = []): Member | null {
   if (f.kind !== "care" || !f.care_turn_days || !f.care_anchor) return null;
+  const ch = changes.find((c) => c.status === "approved" && c.start_date <= day && day <= c.end_date);
+  const cover = ch && members.find((m) => m.user_id === ch.covered_by);
+  if (cover) return cover;
   const carers = members.filter((m) => m.role !== "otro" && m.access === "full");
   const order: string[] = f.care_rotation ?? [];
   const list = [
@@ -178,6 +181,8 @@ async function onEvent(callerId: string, type: string, id: string) {
     change: "custody_changes",
     change_answer: "custody_changes",
     event: "events",
+    turn_change: "turn_changes",
+    turn_change_answer: "turn_changes",
   };
   const table = tables[type];
   if (!table) return json({ error: "Tipo desconocido" }, 400);
@@ -227,6 +232,18 @@ async function onEvent(callerId: string, type: string, id: string) {
       body: `${caller.display_name} ha ${row.status === "approved" ? "aceptado" : "rechazado"} el cambio del ${nice(row.start_date)}`,
       url: "/calendario",
     });
+  } else if (type === "turn_change" && row.requested_by === callerId && row.status === "pending") {
+    sent = await sendTo(row.family_id, parents, "changes", {
+      title: "Cambio de turno",
+      body: `${caller.display_name} pide que ${row.covered_by === callerId ? "cuide él/ella" : nameOf(row.covered_by)} ${row.start_date === row.end_date ? `el ${nice(row.start_date)}` : `del ${nice(row.start_date)} al ${nice(row.end_date)}`}${row.reason ? ` · ${row.reason}` : ""}`,
+      url: "/calendario",
+    });
+  } else if (type === "turn_change_answer" && row.requested_by !== callerId && row.status !== "pending") {
+    sent = await sendTo(row.family_id, members.filter((m) => m.user_id === row.requested_by), "changes", {
+      title: row.status === "approved" ? "Cambio de turno aceptado" : "Cambio de turno rechazado",
+      body: `${caller.display_name} ha dicho ${row.status === "approved" ? "que sí" : "que no puede"} al cambio del ${nice(row.start_date)}`,
+      url: "/calendario",
+    });
   } else if (type === "event" && row.created_by === callerId) {
     sent = await sendTo(row.family_id, others.filter((m) => ["full", "care", "calendar"].includes(m.access)), "calendar", {
       title: "Nuevo en el calendario",
@@ -238,6 +255,72 @@ async function onEvent(callerId: string, type: string, id: string) {
 }
 
 // ---------- Recordatorios de cada tarde ----------
+
+// ---------- Tomas de medicación (cada 15 minutos) ----------
+
+/** Hora de Madrid ahora, en minutos desde medianoche */
+const minutesMadrid = () => {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", hour12: false })
+    .format(new Date())
+    .split(":")
+    .map(Number);
+  return (h % 24) * 60 + m;
+};
+const toMin = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + (m || 0);
+};
+
+async function meds(nowMin = minutesMadrid()) {
+  const today = todayMadrid();
+  // Ventana de este cuarto de hora: de :00 a :14, de :15 a :29…
+  const from = Math.floor(nowMin / 15) * 15;
+  const { data: records } = await db
+    .from("health_records")
+    .select("id, family_id, child_id, pet_id, title, dose, times, date, end_date")
+    .eq("kind", "medicacion")
+    .not("times", "is", null);
+  const due = (records ?? []).filter(
+    (r) =>
+      (!r.date || r.date <= today) &&
+      (!r.end_date || r.end_date >= today) &&
+      (r.times ?? []).some((t: string) => toMin(t) >= from && toMin(t) < from + 15),
+  );
+  let sent = 0;
+  for (const r of due) {
+    const { data: f } = await db.from("families").select("*").eq("id", r.family_id).single();
+    if (!f) continue;
+    const members = await membersOf(r.family_id);
+    // Avisa a quien le tiene hoy (turno o custodia) y a los cuidadores; si no se sabe, a todos los de casa
+    let holder: Member | null = null;
+    if (f.kind === "care") {
+      const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+      holder = turnOn(f, members, today, tch ?? []);
+    } else {
+      const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+      const g = guardianOn(f, changes ?? [], today);
+      holder = g ? members.find((m) => m.role === g && m.access === "full") ?? null : null;
+    }
+    const carers = members.filter((m) => m.access === "care");
+    const recipients = holder ? [holder, ...carers] : members.filter((m) => m.access === "full" || m.access === "care");
+    let who = "";
+    if (r.child_id) {
+      const { data: c } = await db.from("children").select("name").eq("id", r.child_id).single();
+      who = c?.name ?? "";
+    } else if (r.pet_id) {
+      const { data: p } = await db.from("pets").select("name").eq("id", r.pet_id).single();
+      who = p?.name ?? "";
+    }
+    const time = (r.times as string[]).find((t) => toMin(t) >= from && toMin(t) < from + 15);
+    sent += await sendTo(r.family_id, recipients, "meds", {
+      title: `💊 ${time} · ${who || "Medicación"}`,
+      body: `${r.title}${r.dose ? `, ${r.dose}` : ""}`,
+      url: r.pet_id ? `/mascota?id=${r.pet_id}` : `/ficha?id=${r.child_id}`,
+      tag: `med-${r.id}-${time}`,
+    });
+  }
+  return json({ sent, due: due.length, window: `${String(Math.floor(from / 60)).padStart(2, "0")}:${String(from % 60).padStart(2, "0")}` });
+}
 
 async function daily() {
   const today = todayMadrid();
@@ -253,8 +336,9 @@ async function daily() {
 
     // Cuidado de un mayor: ¿mañana cambia el turno?
     if (f.kind === "care") {
-      const now = turnOn(f, members, today);
-      const next = turnOn(f, members, tomorrow);
+      const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+      const now = turnOn(f, members, today, tch ?? []);
+      const next = turnOn(f, members, tomorrow, tch ?? []);
       if (now && next && now.user_id !== next.user_id) {
         const { data: kids } = await db.from("children").select("name").eq("family_id", f.id);
         const person = (kids ?? []).map((k) => k.name).join(" y ") || "la persona que cuidáis";
@@ -325,6 +409,10 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
 
+    if (body.type === "meds") {
+      if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) return json({ error: "No autorizado" }, 401);
+      return await meds();
+    }
     if (body.type === "daily") {
       if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) return json({ error: "No autorizado" }, 401);
       return await daily();

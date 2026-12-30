@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useFamily } from "./FamilyProvider";
 import { FamilySwitcher } from "./FamilySwitcher";
+import { ContactsCard } from "./ContactsCard";
 import { InviteCard } from "./InviteCard";
 import { OtherFamilies } from "./OtherFamilies";
 import { TaskList } from "./TaskList";
@@ -31,7 +32,7 @@ const day = (d: Date) => fmt(d, { weekday: "long", day: "numeric", month: "long"
 
 /** Pantalla «Hoy» de un grupo de cuidado de un mayor */
 export function CareToday() {
-  const { family, me, members, children, userId, access, isParent, turn, nameOf } = useFamily();
+  const { family, me, members, children, userId, access, isParent, turn, nameOf, turnChanges } = useFamily();
   const [events, setEvents] = useState<Occurrence[] | null>(null);
   const [meds, setMeds] = useState<HealthRecord[]>([]);
   const [notes, setNotes] = useState<CareNote[]>([]);
@@ -41,8 +42,9 @@ export function CareToday() {
   const t = today();
   const todayKey = iso(t);
   const now = turn(t);
-  const next = nextTurn(family, members, t);
-  const mine = now?.member.user_id === userId ? null : myNextTurn(family, members, userId, t);
+  const next = nextTurn(family, members, t, turnChanges);
+  const mine = now?.member.user_id === userId ? null : myNextTurn(family, members, userId, t, turnChanges);
+  const pendingTurns = isParent ? turnChanges.filter((c) => c.status === "pending" && c.requested_by !== userId) : [];
   const people = rotation(family, members);
   const person = children.length === 0 ? "la persona cuidada" : children.map((c) => c.name).join(" y ");
   const canNotes = access === "full" || access === "care";
@@ -104,7 +106,11 @@ export function CareToday() {
             </div>
             <div>
               <p className="text-xl leading-tight font-extrabold">{now.member.user_id === userId ? "Te toca a ti" : now.member.display_name}</p>
-              {family.care_turn_days !== 1 && <p className="text-[13px] opacity-90">Hasta el {day(now.end)}</p>}
+              {(family.care_turn_days !== 1 || now.change) && (
+                <p className="text-[13px] opacity-90">
+                  {now.change ? "Cambio de turno · " : ""}Hasta el {day(now.end)}
+                </p>
+              )}
             </div>
           </div>
           {next && (
@@ -170,18 +176,29 @@ export function CareToday() {
               <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#C0392B]" />
               <div className="min-w-0">
                 <p className="text-sm font-bold">{m.title}</p>
-                <p className="text-xs text-muted">{[m.dose, m.schedule].filter(Boolean).join(" · ") || "Sin pauta apuntada"}</p>
+                <p className="text-xs text-muted">{[m.dose, m.schedule, m.times?.length && `🔔 ${m.times.join(", ")}`].filter(Boolean).join(" · ") || "Sin pauta apuntada"}</p>
               </div>
             </Link>
           ))}
         </Card>
       )}
 
+      <ContactsCard compact />
+
       {canNotes && <Diary notes={notes} onSaved={loadNotes} nameOfUser={nameOfUser} person={children[0]?.name ?? "él/ella"} />}
 
-      {pending.length > 0 && (
+      {(pending.length > 0 || pendingTurns.length > 0) && (
         <Card className="flex flex-col gap-2 border-2 border-papa-soft">
           <h2 className="text-base font-extrabold">Por aprobar</h2>
+          {pendingTurns.map((c) => (
+            <Link key={c.id} href="/calendario" className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-papa-soft px-3 py-2.5 text-[13px] font-semibold">
+              <span>
+                {nameOfUser(c.requested_by)} pide cambiar el turno: {fmt(fromIso(c.start_date), { day: "numeric", month: "short" })}
+                {c.end_date !== c.start_date ? ` – ${fmt(fromIso(c.end_date), { day: "numeric", month: "short" })}` : ""}
+              </span>
+              <span aria-hidden="true">›</span>
+            </Link>
+          ))}
           {pending.map((x) => (
             <Link key={x.id} href="/gastos" className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-papa-soft px-3 py-2.5">
               <span className="text-[13px] font-semibold">{x.is_settlement ? `Pago de ${nameOfUser(x.paid_by)}` : `Gasto: ${x.concept}`}</span>

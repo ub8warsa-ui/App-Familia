@@ -158,8 +158,8 @@ function Bienvenida() {
             <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
               <option value="mama">Mamá</option>
               <option value="papa">Papá</option>
-              {mode === "join" && <option value="cuida">Hijo/a o hermano/a que cuida</option>}
-              <option value="otro">Otro (abuelo/a, cuidador/a…)</option>
+              <option value="cuida">{mode === "join" ? "Hijo/a o hermano/a que cuida · tutor/a legal" : "Tutor/a legal (abuelos que crían, acogida…)"}</option>
+              <option value="otro">Otro (abuelo/a, pareja, cuidador/a…)</option>
             </Select>
           </Field>
         )}

@@ -6,12 +6,13 @@ import { errorMessage, supabase } from "@/lib/supabase";
 import { useFamily } from "./FamilyProvider";
 import { Button, Card, ErrorText } from "./ui";
 
-const PREFS: { key: string; label: string; help: string; onlyFull?: boolean }[] = [
+const PREFS: { key: string; label: string; help: string; onlyFull?: boolean; onlyCare?: boolean }[] = [
   { key: "reminders", label: "Recordatorios de mañana", help: "Cambio de casa, cosas para llevar y citas (cada tarde)." },
   { key: "calendar", label: "Novedades del calendario", help: "Cuando alguien apunta algo nuevo." },
+  { key: "meds", label: "Tomas de medicación", help: "A la hora de cada toma, si le tienes tú ese día.", onlyCare: true },
   { key: "messages", label: "Mensajes", help: "Cada mensaje nuevo.", onlyFull: true },
   { key: "expenses", label: "Gastos", help: "Gastos por aprobar y respuestas.", onlyFull: true },
-  { key: "changes", label: "Cambios de custodia", help: "Propuestas y respuestas.", onlyFull: true },
+  { key: "changes", label: "Cambios de custodia o de turno", help: "Propuestas y respuestas.", onlyFull: true },
 ];
 
 export function NotificationsCard() {
@@ -129,7 +130,7 @@ export function NotificationsCard() {
 
       <div className="flex flex-col">
         <p className="mb-1 text-xs font-bold text-muted">Qué quieres recibir (en todos tus dispositivos)</p>
-        {PREFS.filter((p) => (!p.onlyFull || access === "full") && !(care && p.key === "changes"))
+        {PREFS.filter((p) => (!p.onlyFull || access === "full") && (!p.onlyCare || access === "full" || access === "care") && true)
           .map((p) => (care && p.key === "reminders" ? { ...p, help: "Cuando cambia el turno y las citas de mañana (cada tarde)." } : p))
           .map((p) => (
           <label key={p.key} className="flex min-h-11 items-center gap-3 border-t border-[#EEF0F3] py-2">

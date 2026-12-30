@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useFamily } from "@/components/FamilyProvider";
+import { TurnChanges } from "@/components/TurnChanges";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, PlusIcon, Select, Sheet } from "@/components/ui";
 import { otherOf } from "@/lib/custody";
 import { addDays, fmt, fromIso, iso, mondayOf, today } from "@/lib/dates";
@@ -230,6 +231,8 @@ export default function CalendarioPage() {
           ))
         )}
       </Card>
+
+      {care && <TurnChanges defaultDate={selected} />}
 
       {hasCustody && (
         <Card className="flex flex-col gap-2">

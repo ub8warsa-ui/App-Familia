@@ -42,6 +42,39 @@ export type Member = {
   access: Access;
   notify_prefs: Record<string, boolean> | null;
   related_to: string | null;
+  /** Cómo le llaman en la familia, si no es «mamá/papá» (ej. Mamá en una familia de dos mamás, Abuela tutora) */
+  label: string | null;
+};
+
+export type TurnChange = {
+  id: string;
+  family_id: string;
+  start_date: string;
+  end_date: string;
+  covered_by: string;
+  reason: string | null;
+  status: "pending" | "approved" | "rejected";
+  requested_by: string;
+};
+
+export type Contact = {
+  id: string;
+  family_id: string;
+  name: string;
+  kind: "medico" | "urgencias" | "cuidadora" | "farmacia" | "colegio" | "familia" | "otro";
+  phone: string | null;
+  notes: string | null;
+};
+
+export type Measurement = {
+  id: string;
+  family_id: string;
+  child_id: string;
+  kind: "tension" | "glucosa" | "peso" | "temperatura" | "saturacion";
+  value: string;
+  measured_at: string;
+  notes: string | null;
+  author: string;
 };
 
 /** full = todo · care = calendario y fichas · calendar = solo calendario · pets = solo mascotas */
@@ -158,6 +191,8 @@ export type HealthRecord = {
   dose: string | null;
   schedule: string | null;
   notes: string | null;
+  /** Horas de cada toma, para avisar (ej. ["08:00", "20:00"]) */
+  times: string[] | null;
 };
 
 export type DocumentRow = {

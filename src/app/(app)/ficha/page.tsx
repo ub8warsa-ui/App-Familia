@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ChildSheet } from "@/components/ChildSheet";
 import { useFamily } from "@/components/FamilyProvider";
-import { DocSheet, HealthSheet } from "@/components/HealthSheets";
+import { DocSheet, HealthSheet, MedTimesSheet } from "@/components/HealthSheets";
 import { InfoGrid, RecordRow, SectionHead } from "@/components/ProfileParts";
+import { MeasurementsCard } from "@/components/MeasurementsCard";
 import { SchoolSheet } from "@/components/SchoolSheet";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { addDays, ageFrom, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
@@ -33,6 +34,7 @@ function Ficha() {
   const [records, setRecords] = useState<HealthRecord[]>([]);
   const [docs, setDocs] = useState<DocumentRow[]>([]);
   const [events, setEvents] = useState<Occurrence[]>([]);
+  const [timesFor, setTimesFor] = useState<HealthRecord | null>(null);
   const [sheet, setSheet] = useState<"edit" | "vacuna" | "medicacion" | "doc" | "school" | null>(null);
 
   const load = useCallback(async () => {
@@ -181,12 +183,19 @@ function Ficha() {
                 {isActive(m) && <span className="ml-2 rounded-md bg-pet-soft px-1.5 py-0.5 text-[11px] font-bold text-pet-ink">En curso</span>}
               </p>
               <p className="text-xs text-muted">
-                {[m.dose, m.schedule, m.date && `desde ${shortDate(m.date)}`, m.end_date && `hasta ${shortDate(m.end_date)}`].filter(Boolean).join(" · ")}
+                {[m.dose, m.schedule, m.times?.length && `🔔 ${m.times.join(", ")}`, m.date && `desde ${shortDate(m.date)}`, m.end_date && `hasta ${shortDate(m.end_date)}`].filter(Boolean).join(" · ")}
               </p>
+              {isActive(m) && (
+                <button onClick={() => setTimesFor(m)} className="py-1 text-xs font-bold text-mama">
+                  {m.times?.length ? "Cambiar horas de aviso" : "🔔 Avisar a sus horas"}
+                </button>
+              )}
             </RecordRow>
           ))
         )}
       </Card>
+
+      {care && <MeasurementsCard childId={child.id} />}
 
       <Card className="flex flex-col">
         <SectionHead title="Vacunas" onAdd={() => setSheet("vacuna")} />
@@ -235,6 +244,7 @@ function Ficha() {
         )}
       </Card>
 
+      {timesFor && <MedTimesSheet record={timesFor} onClose={() => setTimesFor(null)} onSaved={() => { setTimesFor(null); load(); }} />}
       {sheet === "school" && <SchoolSheet child={child} onClose={() => setSheet(null)} />}
       {sheet === "edit" && <ChildSheet item={child} onClose={() => setSheet(null)} onDeleted={() => router.replace("/familia")} />}
       {(sheet === "vacuna" || sheet === "medicacion") && (

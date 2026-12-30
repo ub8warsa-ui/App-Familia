@@ -205,7 +205,7 @@ function KidsToday() {
                 <p className="text-sm font-bold">
                   {ownerName(m)} · {m.title}
                 </p>
-                <p className="text-xs text-muted">{[m.dose, m.schedule, m.end_date && `hasta ${fmt(fromIso(m.end_date), { day: "numeric", month: "short" })}`].filter(Boolean).join(" · ")}</p>
+                <p className="text-xs text-muted">{[m.dose, m.schedule, m.times?.length && `🔔 ${m.times.join(", ")}`, m.end_date && `hasta ${fmt(fromIso(m.end_date), { day: "numeric", month: "short" })}`].filter(Boolean).join(" · ")}</p>
               </div>
             </Link>
           ))}

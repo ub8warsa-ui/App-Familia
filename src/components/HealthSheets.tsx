@@ -15,12 +15,15 @@ export function HealthSheet({ kind, owner, familyId, onClose, onSaved }: { kind:
   const [dose, setDose] = useState("");
   const [schedule, setSchedule] = useState("");
   const [notes, setNotes] = useState("");
+  const [times, setTimes] = useState<string[]>([]);
+  const [newTime, setNewTime] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
+    const allTimes = newTime && !times.includes(newTime) ? [...times, newTime].sort() : times;
     const { error } = await supabase.from("health_records").insert({
       family_id: familyId,
       child_id: owner.childId ?? null,
@@ -32,6 +35,7 @@ export function HealthSheet({ kind, owner, familyId, onClose, onSaved }: { kind:
       dose: dose || null,
       schedule: schedule || null,
       notes: notes || null,
+      ...(isMed && allTimes.length ? { times: allTimes } : {}),
     });
     setBusy(false);
     if (error) return setError(errorMessage(error));
@@ -62,7 +66,8 @@ export function HealthSheet({ kind, owner, familyId, onClose, onSaved }: { kind:
                 <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
               </Field>
             </div>
-            <p className="-mt-2 text-xs text-muted">Copia la dosis de la receta o del prospecto. Mientras esté en curso, aparecerá en la pantalla Hoy.</p>
+            <TimesInput times={times} onChange={setTimes} pending={newTime} onPending={setNewTime} />
+            <p className="-mt-2 text-xs text-muted">Copia la dosis de la receta o del prospecto. Mientras esté en curso, aparecerá en la pantalla Hoy y, si pones horas, quien le tenga ese día recibirá un aviso en cada toma.</p>
           </>
         ) : (
           <Field label="Fecha">
@@ -75,6 +80,61 @@ export function HealthSheet({ kind, owner, familyId, onClose, onSaved }: { kind:
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
       </form>
+    </Sheet>
+  );
+}
+
+/** Horas de las tomas: se tocan para quitarlas, y se añaden con el reloj */
+function TimesInput({ times, onChange, pending, onPending }: { times: string[]; onChange: (t: string[]) => void; pending: string; onPending: (t: string) => void }) {
+  function add() {
+    if (!pending || times.includes(pending)) return;
+    onChange([...times, pending].sort());
+    onPending("");
+  }
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-xs font-bold text-muted">Avisar a estas horas (opcional)</legend>
+      {times.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {times.map((t) => (
+            <button key={t} type="button" onClick={() => onChange(times.filter((y) => y !== t))} aria-label={`Quitar ${t}`} className="h-9 rounded-full bg-ink px-3 text-sm font-bold text-white">
+              {t} ×
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Input type="time" value={pending} onChange={(e) => onPending(e.target.value)} aria-label="Hora de la toma" />
+        <Button type="button" variant="secondary" onClick={add} disabled={!pending}>Añadir</Button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** Cambiar las horas de aviso de una medicación ya apuntada */
+export function MedTimesSheet({ record, onClose, onSaved }: { record: { id: string; title: string; times: string[] | null }; onClose: () => void; onSaved: () => void }) {
+  const [times, setTimes] = useState<string[]>(record.times ?? []);
+  const [pending, setPending] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    const all = pending && !times.includes(pending) ? [...times, pending].sort() : times;
+    const { error } = await supabase.from("health_records").update({ times: all.length ? all : null }).eq("id", record.id);
+    setBusy(false);
+    if (error) return setError(errorMessage(error));
+    onSaved();
+  }
+
+  return (
+    <Sheet title={`Avisos de ${record.title}`} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <TimesInput times={times} onChange={setTimes} pending={pending} onPending={setPending} />
+        <p className="-mt-2 text-xs text-muted">A cada hora, recibe el aviso quien le tenga ese día (y la cuidadora, si la hay).</p>
+        <ErrorText>{error}</ErrorText>
+        <Button onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
+      </div>
     </Sheet>
   );
 }

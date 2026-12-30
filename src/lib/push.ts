@@ -54,7 +54,7 @@ export async function disablePush() {
   await sub.unsubscribe();
 }
 
-export type NotifyType = "message" | "expense" | "expense_answer" | "change" | "change_answer" | "event";
+export type NotifyType = "message" | "expense" | "expense_answer" | "change" | "change_answer" | "event" | "turn_change" | "turn_change_answer";
 
 /** Avisa al resto de la familia (en segundo plano; si falla, no molesta) */
 export function notify(type: NotifyType, id: string | undefined | null) {

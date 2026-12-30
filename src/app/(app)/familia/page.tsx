@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChildSheet } from "@/components/ChildSheet";
+import { ContactsCard } from "@/components/ContactsCard";
 import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { useFamily } from "@/components/FamilyProvider";
 import { InviteCard } from "@/components/InviteCard";
 import { PetSheet } from "@/components/PetSheet";
-import { Avatar, Button, Card, Empty, ErrorText, Field, PageHeader, Select, Sheet, roleLabel } from "@/components/ui";
+import { Avatar, Button, Card, Empty, ErrorText, Field, Input, PageHeader, Select, Sheet, memberRole } from "@/components/ui";
 import { ageFrom } from "@/lib/dates";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Access, Member } from "@/lib/types";
@@ -98,7 +99,7 @@ export default function FamiliaPage() {
               <Avatar name={m.display_name} tone={m.role === "mama" ? "mama" : m.role === "papa" ? "papa" : "purple"} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">{m.display_name}{m.user_id === userId ? " (tú)" : ""}</p>
-                <p className="text-xs text-muted">{roleLabel[m.role].replace(/^./, (c) => c.toUpperCase())} · Ve: {accessLabel(m.access)}</p>
+                <p className="text-xs text-muted">{memberRole(m).replace(/^./, (c) => c.toUpperCase())} · Ve: {accessLabel(m.access)}</p>
               </div>
             </>
           );
@@ -113,6 +114,8 @@ export default function FamiliaPage() {
         })}
       </Card>
 
+      <ContactsCard />
+
       {isParent && <InviteCard />}
 
       {sheet === "child" && <ChildSheet onClose={() => setSheet(null)} />}
@@ -125,13 +128,18 @@ export default function FamiliaPage() {
 function MemberSheet({ member, onClose }: { member: Member; onClose: () => void }) {
   const { family, reload, care } = useFamily();
   const [access, setAccess] = useState<Access>(member.access);
+  const [label, setLabel] = useState(member.label ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isGuardian = member.role !== "otro";
 
   async function save() {
     setBusy(true);
-    const { error } = await supabase.from("family_members").update({ access }).eq("family_id", family.id).eq("user_id", member.user_id);
+    const { error } = await supabase
+      .from("family_members")
+      .update({ access, label: label.trim() || null })
+      .eq("family_id", family.id)
+      .eq("user_id", member.user_id);
     setBusy(false);
     if (error) return setError(errorMessage(error));
     await reload();
@@ -149,6 +157,9 @@ function MemberSheet({ member, onClose }: { member: Member; onClose: () => void 
   return (
     <Sheet title={member.display_name} onClose={onClose}>
       <div className="flex flex-col gap-4">
+        <Field label="¿Cómo le llamáis? (opcional)">
+          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={30} placeholder="Ej. Abuela, Tía, Mamá Marta, Niñera" />
+        </Field>
         <Field label="¿Qué puede ver?">
           <Select value={access} onChange={(e) => setAccess(e.target.value as Access)}>
             {ACCESS_LEVELS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
@@ -157,7 +168,7 @@ function MemberSheet({ member, onClose }: { member: Member; onClose: () => void 
         <p className="-mt-2 text-xs text-muted">{ACCESS_LEVELS.find((a) => a.value === access)?.help}</p>
         {isGuardian && access !== "full" && (
           <p className="rounded-xl bg-papa-soft px-3 py-2 text-xs font-semibold text-papa-ink">
-            Ojo: es {roleLabel[member.role]}. Con menos acceso no podrá aprobar gastos{care ? " ni entrará en los turnos" : " ni cambios"}.
+            Ojo: es {memberRole(member)}. Con menos acceso no podrá aprobar gastos{care ? " ni entrará en los turnos" : " ni cambios"}.
           </p>
         )}
         <ErrorText>{error}</ErrorText>

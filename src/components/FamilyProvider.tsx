@@ -7,7 +7,7 @@ import { supabase, supabaseReady } from "@/lib/supabase";
 import { getActiveFamily, setActiveFamily } from "@/lib/activeFamily";
 import { guardianOn } from "@/lib/custody";
 import { turnOn, type Turn } from "@/lib/turns";
-import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
+import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet, TurnChange } from "@/lib/types";
 
 type FamilyState = {
   session: Session;
@@ -28,6 +28,8 @@ type FamilyState = {
   care: boolean;
   /** Turno de cuidado de ese día (solo familias de cuidado) */
   turn: (d: Date) => Turn | null;
+  /** Cambios de turno pedidos o aprobados (solo familias de cuidado) */
+  turnChanges: TurnChange[];
   /** Nombre que se muestra para mamá/papá */
   nameOf: (g: Guardian) => string;
   reload: () => Promise<void>;
@@ -80,18 +82,21 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const wanted = getActiveFamily();
     const fid = families.some((f) => f.id === wanted) ? wanted! : families[0].id;
     setActiveFamily(fid);
-    const [fam, mem, kids, pets, chg] = await Promise.all([
+    const [fam, mem, kids, pets, chg, tch] = await Promise.all([
       supabase.from("families").select("*").eq("id", fid).single(),
       supabase.from("family_members").select("*").eq("family_id", fid).order("created_at"),
       supabase.from("children").select("*").eq("family_id", fid).order("birthdate", { ascending: true, nullsFirst: false }),
       supabase.from("pets").select("*").eq("family_id", fid).order("created_at"),
       supabase.from("custody_changes").select("*").eq("family_id", fid).neq("status", "rejected").order("start_date"),
+      supabase.from("turn_changes").select("*").eq("family_id", fid).neq("status", "rejected").order("start_date"),
     ]);
     const firstError = fam.error || mem.error || kids.error || pets.error || chg.error;
     if (firstError) return setError(firstError.message);
     const members = (mem.data ?? []) as Member[];
     const family = fam.data as Family;
     const changes = (chg.data ?? []) as CustodyChange[];
+    // Si aún no se ha ejecutado el 009, no hay tabla de cambios de turno: la app sigue funcionando
+    const turnChanges = (tch.error ? [] : tch.data ?? []) as TurnChange[];
     const labels = { mama: "mamá", papa: "papá" } as const;
     const me = members.find((m) => m.user_id === userId)!;
     setState({
@@ -107,7 +112,8 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       changes,
       guardian: (d) => (family.kind === "care" ? null : guardianOn(family, changes, d)),
       care: family.kind === "care",
-      turn: (d) => (family.kind === "care" ? turnOn(family, members, d) : null),
+      turn: (d) => (family.kind === "care" ? turnOn(family, members, d, turnChanges) : null),
+      turnChanges,
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,
       families,
