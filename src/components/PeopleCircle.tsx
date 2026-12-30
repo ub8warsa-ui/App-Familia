@@ -79,7 +79,7 @@ export function PeopleCircle({ inApp = false, extra, below, greeting }: { inApp?
         )}
       </header>
 
-      <CircleDiagram net={net} onOpen={setOpen} onAdd={setAdding} />
+      <ViewSwitch net={net} onOpen={setOpen} onAdd={setAdding} />
 
       {below}
 
@@ -318,6 +318,244 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
         {d.others.length > 0 && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E8C36B]" />Os ayudan</span>}
       </p>
     </div>
+  );
+}
+
+// ---------- Círculo o ramas ----------
+
+const VIEW_KEY = "vista-circulo";
+type View = "auto" | "circle" | "branches";
+
+/** Hasta 8 personas, el círculo; con más, por ramas. Se puede elegir a mano */
+function ViewSwitch({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Person) => void; onAdd: (k: AddKind) => void }) {
+  const [view, setView] = useState<View>(() => {
+    try {
+      return (localStorage.getItem(VIEW_KEY) as View) || "auto";
+    } catch {
+      return "auto";
+    }
+  });
+  const d = describe(net);
+  const count = d.myParents.length + d.partners.length + d.siblings.length + d.myChildren.length;
+  const branches = view === "branches" || (view === "auto" && count > 8);
+  const choose = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  return (
+    <>
+      {count >= 4 && (
+        <div className="-mb-1 flex w-max gap-1 self-start rounded-full bg-white p-1" role="group" aria-label="Vista">
+          {([["circle", "Círculo"], ["branches", "Por ramas"]] as const).map(([v, label]) => (
+            <button key={v} onClick={() => choose(v)} aria-pressed={(v === "branches") === branches}
+              className={`h-9 rounded-full px-4 text-[13px] font-bold ${(v === "branches") === branches ? "bg-ink text-white" : "text-muted"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {branches ? <BranchesView net={net} onOpen={onOpen} onAdd={onAdd} /> : <CircleDiagram net={net} onOpen={onOpen} onAdd={onAdd} />}
+    </>
+  );
+}
+
+// ---------- Vista por ramas (familias grandes) ----------
+
+const SOFT: Record<string, { bg: string; fg: string }> = {
+  parent: { bg: "#F1ECFB", fg: "#6B4FB8" },
+  partner: { bg: "#FBEAF1", fg: "#C9447A" },
+  ex: { bg: "#F6F7F9", fg: "#6B7280" },
+  sibling: { bg: "#E6F4EC", fg: "#2E8F63" },
+  child: { bg: "#E8F0FC", fg: "#2F6FDB" },
+};
+
+function Bubble({ p, tone, size, sub, onOpen, dashed, helpers }: { p: Person; tone: keyof typeof SOFT; size: number; sub: string; onOpen: (p: Person) => void; dashed?: boolean; helpers?: { rel: Relation; person: Person }[] }) {
+  const c = SOFT[tone];
+  return (
+    <div className="flex w-[104px] flex-col items-center text-center">
+      <button onClick={() => onOpen(p)} aria-label={`${p.name}, ${sub}`} className="flex flex-col items-center">
+        <span className="relative flex items-center justify-center rounded-full font-extrabold"
+          style={{ width: size, height: size, background: c.bg, color: c.fg, fontSize: size * 0.43, border: dashed ? "1.5px dashed #C9CDD6" : undefined }}>
+          {p.name.trim().charAt(0).toUpperCase()}
+          {p.needs_care && <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] text-[#C0392B]">♥</span>}
+          {p.user_id && <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-[2.5px] border-white bg-[#2E9E6B]" />}
+        </span>
+        <span className="mt-1.5 max-w-full truncate text-[14px] leading-tight font-bold">{p.name}</span>
+        <span className="text-xs leading-snug text-muted">{sub}</span>
+      </button>
+      {helpers?.map((h) => (
+        <button key={h.rel.id} onClick={() => onOpen(h.person)} className="mt-1.5 inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-[#FBF1D9] pr-2.5 pl-0.5 text-xs font-bold text-[#7A5408]"
+          aria-label={`${h.person.name}, ${h.rel.label ?? "ayuda"}`}>
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-extrabold text-[#A8740A]">{h.person.name.trim().charAt(0).toUpperCase()}</span>
+          <span className="truncate">{h.person.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const Label = ({ children }: { children: ReactNode }) => (
+  <p className="text-[11px] font-extrabold tracking-wider text-muted uppercase">{children}</p>
+);
+
+function BranchesView({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Person) => void; onAdd: (k: AddKind) => void }) {
+  const me = net.me!;
+  const d = describe(net);
+  const P = (id: string) => net.people.get(id);
+  const helpersOf = (id: string) =>
+    d.others.filter((r) => r.b === id).map((rel) => ({ rel, person: P(rel.a) })).filter((x): x is { rel: Relation; person: Person } => Boolean(x.person));
+  const wordOf = (a: string, b: string) => net.relations.find((r) => r.kind === "parent" && r.a === a && r.b === b)?.word;
+
+  // Hermanos repartidos a cada lado: uno a la izquierda, otro a la derecha…
+  const left = d.siblings.filter((_, i) => i % 2 === 1);
+  const right = d.siblings.filter((_, i) => i % 2 === 0);
+
+  // Ramas: cada pareja (o el otro progenitor) con sus hijos debajo; los que son solo tuyos, aparte
+  type Branch = { key: string; head: Person | null; sub: string; dashed: boolean; kids: Person[] };
+  const branches: Branch[] = [];
+  const byKey = new Map<string, Branch>();
+  for (const { id, rel } of d.partners) {
+    const p = P(id);
+    if (!p) continue;
+    const b = { key: id, head: p, sub: rel.status === "separated" ? "Expareja" : "Pareja", dashed: rel.status === "separated", kids: [] };
+    branches.push(b);
+    byKey.set(id, b);
+  }
+  for (const cid of d.myChildren) {
+    const c = P(cid);
+    if (!c) continue;
+    const other = d.parentsOf(cid).find((x) => x !== me.id);
+    const key = other ?? "solo";
+    let b = byKey.get(key);
+    if (!b) {
+      const head = other ? P(other) ?? null : null;
+      b = { key, head, sub: head ? cap(wordOf(other!, cid) ?? "Progenitor") : "", dashed: false, kids: [] };
+      branches.push(b);
+      byKey.set(key, b);
+    }
+    b.kids.push(c);
+  }
+  const childSub = (p: Person) => {
+    const age = ageFrom(p.birthdate);
+    return age === null ? "Hijo/a" : age === 0 ? "Bebé" : `${age} años`;
+  };
+
+  return (
+    <div className="flex flex-col rounded-[24px] bg-white px-3 pt-3.5 pb-4">
+      {/* Padres */}
+      <Label>Tus padres</Label>
+      <div className="mt-2 flex justify-center gap-3">
+        {d.myParents.length === 0 ? (
+          <button onClick={() => onAdd("parent")} className="flex h-14 w-14 items-center justify-center rounded-full border-[1.5px] border-dashed border-[#D5D8DE] text-2xl text-muted" aria-label="Añadir padres">+</button>
+        ) : (
+          d.myParents.map((id) => {
+            const p = P(id);
+            return p ? <Bubble key={id} p={p} tone="parent" size={58} sub={cap(wordOf(id, me.id) ?? "Padre/madre")} onOpen={onOpen} helpers={helpersOf(id)} /> : null;
+          })
+        )}
+      </div>
+      {d.myParents.length > 0 && (
+        <div className="mx-auto mt-2 h-4 w-0.5 bg-[#E4E7EC]" aria-hidden="true" />
+      )}
+
+      {/* Tú, con tus hermanos a cada lado */}
+      <div className="flex items-center justify-center gap-2">
+        <div className="flex flex-1 flex-col items-end gap-2">
+          {left.map((id) => {
+            const p = P(id);
+            return p ? <SiblingPill key={id} p={p} onOpen={onOpen} /> : null;
+          })}
+        </div>
+        <div className="flex shrink-0 flex-col items-center">
+          <span className="flex h-[76px] w-[76px] flex-col items-center justify-center rounded-full bg-ink text-[23px] leading-none font-extrabold text-white">
+            {me.name.trim().charAt(0).toUpperCase()}
+            <span className="mt-1 text-[10.5px] text-[#C9CDD6]">TÚ</span>
+          </span>
+          {helpersOf(me.id).map((h) => (
+            <button key={h.rel.id} onClick={() => onOpen(h.person)} className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-full bg-[#FBF1D9] pr-2.5 pl-0.5 text-xs font-bold text-[#7A5408]">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[11px] font-extrabold text-[#A8740A]">{h.person.name.trim().charAt(0).toUpperCase()}</span>
+              {h.person.name}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-1 flex-col items-start gap-2">
+          {right.map((id) => {
+            const p = P(id);
+            return p ? <SiblingPill key={id} p={p} onOpen={onOpen} /> : null;
+          })}
+        </div>
+      </div>
+      {d.siblings.length > 0 && <p className="mt-1 text-center text-[11px] font-bold text-muted">a tu lado, tus hermanos</p>}
+
+      {/* Parejas e hijos */}
+      {branches.length > 0 && (
+        <>
+          <div className="mx-auto mt-2 h-4 w-0.5 bg-[#E4E7EC]" aria-hidden="true" />
+          <div className="-mx-3 overflow-x-auto px-3">
+            <div className="mx-auto flex w-max min-w-full justify-center">
+              {branches.map((b, i) => (
+                <div key={b.key} className="relative flex flex-col items-center px-0.5 pt-3.5">
+                  {branches.length > 1 && (
+                    <span className="absolute top-0 h-0.5 bg-[#E4E7EC]" aria-hidden="true"
+                      style={{ left: i === 0 ? "50%" : 0, right: i === branches.length - 1 ? "50%" : 0 }} />
+                  )}
+                  <span className="absolute top-0 left-1/2 h-3.5 w-0.5 -translate-x-1/2 bg-[#E4E7EC]" aria-hidden="true" />
+                  {b.head ? (
+                    <Bubble p={b.head} tone={b.dashed ? "ex" : "partner"} size={54} sub={b.sub} dashed={b.dashed} onOpen={onOpen} />
+                  ) : (
+                    <div className="flex w-[104px] flex-col items-center text-center">
+                      <span className="flex h-[54px] w-[54px] items-center justify-center rounded-full bg-bg text-xs font-bold text-muted">Solo tú</span>
+                      <span className="mt-1.5 text-xs text-muted">Hijos solo tuyos</span>
+                    </div>
+                  )}
+                  {b.kids.length > 0 ? (
+                    b.kids.map((k) => (
+                      <div key={k.id} className="flex flex-col items-center">
+                        <span className="h-4 w-0.5 bg-[#E4E7EC]" aria-hidden="true" />
+                        <Bubble p={k} tone="child" size={50} sub={childSub(k)} onOpen={onOpen} helpers={helpersOf(k.id)} />
+                        {d.childrenOf(k.id).map((g) => {
+                          const gp = P(g);
+                          return gp ? (
+                            <button key={g} onClick={() => onOpen(gp)} className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-full bg-[#E3F3F6] pr-2.5 pl-0.5 text-xs font-bold text-[#176B7A]">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[11px] font-extrabold">{gp.name.trim().charAt(0).toUpperCase()}</span>
+                              {gp.name} · nieto/a
+                            </button>
+                          ) : null;
+                        })}
+                      </div>
+                    ))
+                  ) : (
+                    <p className="mt-2 w-[100px] text-center text-xs text-muted">Sin hijos en común</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 border-t border-[#EEF0F3] pt-3 text-[11px] font-semibold text-muted">
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2E9E6B]" />Usa la app</span>
+        <span className="flex items-center gap-1.5"><span className="text-[13px] text-[#C0392B]">♥</span>Necesita cuidados</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E8C36B]" />Os ayudan</span>
+      </p>
+    </div>
+  );
+}
+
+function SiblingPill({ p, onOpen }: { p: Person; onOpen: (p: Person) => void }) {
+  return (
+    <button onClick={() => onOpen(p)} aria-label={`${p.name}, hermano/a`} className="inline-flex h-9 max-w-[124px] items-center gap-2 rounded-full bg-[#E6F4EC] pr-3 pl-1 text-[13px] font-bold text-[#1F6B49]">
+      <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-[13px] font-extrabold text-[#2E8F63]">
+        {p.name.trim().charAt(0).toUpperCase()}
+        {p.user_id && <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#2E9E6B]" />}
+      </span>
+      <span className="truncate">{p.name}</span>
+    </button>
   );
 }
 
