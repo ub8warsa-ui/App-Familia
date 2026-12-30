@@ -35,7 +35,9 @@ type FamilyState = {
   nameOf: (g: Guardian) => string;
   reload: () => Promise<void>;
   /** Todas las familias de esta persona (para cambiar entre ellas) */
-  families: { id: string; name: string; role: Member["role"] }[];
+  families: { id: string; name: string; role: Member["role"]; kind: "kids" | "care"; grandparent: boolean }[];
+  /** Es abuelo/a en algún círculo de nietos */
+  isGrandparent: boolean;
   switchFamily: (id: string) => void;
 };
 
@@ -73,7 +75,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     }
     const { data: mine, error: e1 } = await supabase
       .from("family_members")
-      .select("family_id, role, created_at, families(name)")
+      .select("family_id, role, related_to, created_at, families(name, kind)")
       .eq("user_id", userId)
       .order("created_at");
     if (e1) return setError(e1.message);
@@ -86,6 +88,8 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const families = mine.map((m) => ({
       id: m.family_id as string,
       role: m.role as Member["role"],
+      kind: ((m.families as unknown as { kind?: "kids" | "care" } | null)?.kind ?? "kids") as "kids" | "care",
+      grandparent: m.role === "otro" && Boolean(m.related_to) && ((m.families as unknown as { kind?: string } | null)?.kind ?? "kids") === "kids",
       name: ((m.families as unknown as { name: string } | null)?.name ?? "Familia") as string,
     }));
     const wanted = getActiveFamily();
@@ -126,6 +130,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,
       families,
+      isGrandparent: families.some((f) => f.grandparent),
       switchFamily: (id) => {
         setActiveFamily(id);
         // Recarga completa a propósito: así toda la app cambia de familia limpia

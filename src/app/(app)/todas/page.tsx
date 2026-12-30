@@ -35,7 +35,8 @@ export default function TodasPage() {
   const t = useMemo(() => fromIso(todayKey), [todayKey]);
   const days = useMemo(() => Array.from({ length: DAYS }, (_, i) => addDays(t, i)), [t]);
   const key = families.map((f) => f.id).join(",");
-  const grandparent = families.every((f) => f.role === "otro");
+  const kidsCircles = families.filter((f) => f.kind !== "care");
+  const grandparent = kidsCircles.length > 0 && kidsCircles.every((f) => f.grandparent || f.role === "otro");
 
   const load = useCallback(async () => {
     const to = iso(addDays(t, 13));

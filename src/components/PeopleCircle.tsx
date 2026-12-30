@@ -825,14 +825,19 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
   const sharedKids = partnerRel ? d.myChildren.filter((c) => d.parentsOf(c).includes(person.id)) : [];
   const canEdit = !person.user_id;
   // Los círculos de esta persona (el suyo de niño, o su cuidado) donde tú estás
-  const [itsCircles, setItsCircles] = useState<{ id: string; name: string }[]>([]);
+  const [itsCircles, setItsCircles] = useState<{ id: string; name: string; childId: string; kind: string }[]>([]);
   useEffect(() => {
     supabase
       .from("children")
-      .select("family_id, families(name)")
+      .select("id, family_id, families(name, kind)")
       .eq("person_id", person.id)
       .then(({ data }) =>
-        setItsCircles((data ?? []).map((x) => ({ id: x.family_id as string, name: (x.families as unknown as { name: string } | null)?.name ?? person.name }))),
+        setItsCircles(
+          (data ?? []).map((x) => {
+            const f = x.families as unknown as { name: string; kind: string } | null;
+            return { id: x.family_id as string, name: f?.name ?? person.name, childId: x.id as string, kind: f?.kind ?? "kids" };
+          }),
+        ),
       );
   }, [person.id, person.name]);
 
@@ -883,7 +888,14 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
     <Sheet title={person.name} onClose={onClose}>
       <div className="flex flex-col gap-4">
         {itsCircles.map((c) => (
-          <Button key={c.id} onClick={() => onCircle(c.id)}>Abrir «{c.name}» ›</Button>
+          <div key={c.id} className="flex flex-col gap-2">
+            {c.kind === "kids" && (
+              <Link href={`/agenda?f=${c.id}&c=${c.childId}`} className="flex h-12 items-center justify-center rounded-xl bg-ink text-[15px] font-bold text-white">
+                Ver su día y su semana ›
+              </Link>
+            )}
+            <Button variant={c.kind === "kids" ? "secondary" : "primary"} onClick={() => onCircle(c.id)}>Abrir «{c.name}» ›</Button>
+          </div>
         ))}
         {canEdit && (
           <form onSubmit={(e) => { e.preventDefault(); run(() => call("update_person", { p_person: person.id, p_name: name, p_birthdate: birthdate || null })); }} className="flex flex-col gap-3">

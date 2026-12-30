@@ -15,6 +15,8 @@ const items: {
   multi?: boolean;
   /** Pestaña del círculo que estás viendo: lleva su nombre */
   circle?: boolean;
+  /** Solo para abuelos */
+  grand?: boolean;
 }[] = [
   {
     href: "/",
@@ -39,6 +41,19 @@ const items: {
       <>
         <circle cx="12" cy="8" r="4" />
         <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+      </>
+    ),
+  },
+  {
+    href: "/todas",
+    label: "Nietos",
+    access: ["full", "care", "calendar", "pets"],
+    grand: true,
+    icon: (
+      <>
+        <circle cx="8" cy="9" r="3" />
+        <circle cx="16" cy="9" r="3" />
+        <path d="M2.5 20v-1a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v1M13.5 15.5a4 4 0 0 1 1-.5h3a4 4 0 0 1 4 4v1" />
       </>
     ),
   },
@@ -76,7 +91,7 @@ const items: {
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { access, families, family, userId } = useFamily();
+  const { access, families, family, userId, isGrandparent } = useFamily();
   const [unread, setUnread] = useState(0);
 
   // Mensajes sin leer y numerito del icono
@@ -107,7 +122,7 @@ export function BottomNav() {
 
   const circleName = (family.name.split(" y ")[0] ?? family.name).replace(/^Cuidado de /, "");
   const visible = items
-    .filter((i) => i.access.includes(access) && (!i.multi || families.length > 1))
+    .filter((i) => i.access.includes(access) && (!i.multi || families.length > 1) && (!i.grand || isGrandparent))
     .map((i) => (i.circle ? { ...i, label: circleName.length > 10 ? `${circleName.slice(0, 9)}…` : circleName } : i));
   if (visible.length < 2) return null;
   return (
