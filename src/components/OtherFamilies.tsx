@@ -38,12 +38,12 @@ export function OtherFamilies() {
           // Cuidado de un mayor: de quién es el turno
           const now = turnOn(f, members, t);
           const nx = nextTurn(f, members, t);
-          const who = (uid: string, name: string) => (uid === userId ? "tú" : name);
+          const who = (uid: string, name: string) => (uid === userId ? "ti" : name);
           return {
             id: f.id,
             name: f.name,
             kids: children.length ? children.map((c) => c.name).join(" y ") : "Cuidado",
-            where: now ? `turno de ${who(now.member.user_id, now.member.display_name)}` : null,
+            where: now ? (now.member.user_id === userId ? "te toca a ti" : `turno de ${now.member.display_name}`) : null,
             next: null,
             turnNext: nx && nx.start <= addDays(t, 7) ? `${relativeDay(nx.start)} → ${who(nx.member.user_id, nx.member.display_name)}` : null,
             tone: null,
@@ -68,13 +68,13 @@ export function OtherFamilies() {
 
   return (
     <Card className="flex flex-col gap-1">
-      <h2 className="mb-1 text-base font-extrabold">Tus otras familias</h2>
+      <h2 className="mb-1 text-base font-extrabold">Tus otros círculos</h2>
       {rows.map((r) => (
         <button key={r.id} onClick={() => switchFamily(r.id)} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2.5 text-left">
           <span className={`h-9 w-1 shrink-0 rounded ${r.tone === "mama" ? "bg-mama" : r.tone === "papa" ? "bg-papa" : "bg-[#C9CDD6]"}`} />
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold text-muted">{r.name}</span>
-            <span className="block text-sm font-bold">{r.kids}{r.where ? `, ${r.where}` : ""}</span>
+            {r.name !== r.kids && <span className="block text-xs font-bold text-muted">{r.name}</span>}
+            <span className="block text-sm font-bold">{r.kids}{r.where ? ` · ${r.where}` : ""}</span>
             {r.next && <span className="block text-xs text-muted">Próximo cambio: {r.next}</span>}
             {r.turnNext && <span className="block text-xs text-muted">Siguiente turno: {r.turnNext}</span>}
           </span>

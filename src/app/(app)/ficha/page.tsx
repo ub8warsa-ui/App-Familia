@@ -58,7 +58,7 @@ function Ficha() {
     return (
       <Card className="flex flex-col gap-3 text-center">
         <p className="font-bold">No se ha encontrado esta ficha.</p>
-        <Link href="/familia" className="text-sm font-bold text-mama">Volver a Familia</Link>
+        <Link href="/circulo" className="text-sm font-bold text-mama">Volver</Link>
       </Card>
     );
 
@@ -90,7 +90,7 @@ function Ficha() {
   return (
     <>
       <div className="flex items-center justify-between">
-        <Link href="/familia" className="py-2 text-[13px] font-bold text-mama">‹ Familia</Link>
+        <Link href="/circulo" className="py-2 text-[13px] font-bold text-mama">‹ Círculo</Link>
         <div className="flex gap-4">
           {!care && <Link href={`/agenda?f=${child.family_id}&c=${child.id}`} className="py-2 text-[13px] font-bold text-mama">Su día</Link>}
           <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>

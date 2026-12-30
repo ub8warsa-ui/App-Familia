@@ -23,20 +23,6 @@ const items: {
     ),
   },
   {
-    href: "/todas",
-    label: "Todas",
-    access: ["full", "care", "calendar", "pets"],
-    multi: true,
-    icon: (
-      <>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
-      </>
-    ),
-  },
-  {
     href: "/calendario",
     label: "Calendario",
     access: ["full", "care", "calendar"],
@@ -48,13 +34,16 @@ const items: {
     ),
   },
   {
-    href: "/familia",
-    label: "Familia",
+    href: "/circulo",
+    label: "Círculo",
     access: ["full", "care", "calendar", "pets"],
     icon: (
       <>
-        <circle cx="9" cy="7" r="4" />
-        <path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87" />
+        <circle cx="12" cy="12" r="3" />
+        <circle cx="12" cy="12" r="9" strokeDasharray="3 3" />
+        <circle cx="12" cy="3" r="1.6" fill="currentColor" />
+        <circle cx="20" cy="15" r="1.6" fill="currentColor" />
+        <circle cx="4" cy="15" r="1.6" fill="currentColor" />
       </>
     ),
   },
@@ -110,15 +99,7 @@ export function BottomNav() {
     };
   }, [pathname, family.id, userId, access]);
 
-  const grandparent =
-    families.length > 0 && families.every((f) => f.role === "otro");
-  const visible = items
-    .filter(
-      (i) =>
-        i.access.includes(access) &&
-        (!i.multi || families.length > 1 || grandparent),
-    )
-    .map((i) => (i.multi && grandparent ? { ...i, label: "Nietos" } : i));
+  const visible = items.filter((i) => i.access.includes(access) && (!i.multi || families.length > 1));
   if (visible.length < 2) return null;
   return (
     <nav

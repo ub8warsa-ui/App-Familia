@@ -51,7 +51,7 @@ function Mascota() {
     return (
       <Card className="flex flex-col gap-3 text-center">
         <p className="font-bold">No se ha encontrado esta mascota.</p>
-        <Link href="/familia" className="text-sm font-bold text-mama">Volver a Familia</Link>
+        <Link href="/circulo" className="text-sm font-bold text-mama">Volver</Link>
       </Card>
     );
 
@@ -85,7 +85,7 @@ function Mascota() {
   return (
     <>
       <div className="flex items-center justify-between">
-        <Link href="/familia" className="py-2 text-[13px] font-bold text-mama">‹ Familia</Link>
+        <Link href="/circulo" className="py-2 text-[13px] font-bold text-mama">‹ Círculo</Link>
         <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
       </div>
 
