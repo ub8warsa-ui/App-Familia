@@ -211,9 +211,12 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   for (const c of d.myChildren) {
     const parent = nodes.find((x) => x.person.id === c && x.group === "child");
     const kids = d.childrenOf(c);
-    spread(kids.length, angleOf.get(c) ?? 90, Math.min(24, step * 0.8)).forEach((deg, i) => {
+    // Separación entre nietos según la distancia, para que no se toquen sus nombres
+    const r2 = R + 116 * k;
+    const gstep = Math.max(24, (2 * Math.asin(Math.min(1, (52 * k) / r2)) * 180) / Math.PI);
+    spread(kids.length, angleOf.get(c) ?? 90, gstep).forEach((deg, i) => {
       const p = P(kids[i]);
-      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 27 * k, ...ring(deg, R + 92 * k), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
+      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 27 * k, ...ring(deg, r2), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
     });
   }
 
@@ -224,7 +227,8 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
     x0: x - Math.max(r, (small ? 40 : 54) * k), x1: x + Math.max(r, (small ? 40 : 54) * k), y0: y - r - 4, y1: y + r + (small ? 30 : 38) * k,
   });
   const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  const taken = (): Box[] => [{ x0: C - 46 * k, x1: C + 46 * k, y0: C - 46 * k, y1: C + 46 * k }, ...nodes.map((n) => boxOf(n.x, n.y, n.r, Boolean(n.small)))];
+  const taken = (): Box[] => [{ x0: C - 46 * k, x1: C + 46 * k, y0: C - 46 * k, y1: C + 46 * k },
+    ...empties.map((e) => ({ x0: e.x - 44, x1: e.x + 44, y0: e.y - 32, y1: e.y + 56 })), ...nodes.map((n) => boxOf(n.x, n.y, n.r, Boolean(n.small)))];
   for (const rel of d.others) {
     const p = P(rel.a);
     if (!p) continue;
@@ -234,8 +238,9 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
     const r = 20 * k;
     let spot = null as { x: number; y: number } | null;
     const busy = taken();
-    search: for (const extra of [14, 40, 70]) {
-      for (const off of [0, 35, -35, 70, -70, 105, -105, 140, -140, 180]) {
+    const offsets = [0, ...Array.from({ length: 17 }, (_, i) => [(i + 1) * 20, -(i + 1) * 20]).flat()].filter((o) => Math.abs(o) <= 180);
+    search: for (const extra of [14, 40, 70, 110, 150, 200]) {
+      for (const off of offsets) {
         const a = rad(base + off);
         const dist = host.r + r + extra;
         const x = host.x + dist * Math.cos(a);
