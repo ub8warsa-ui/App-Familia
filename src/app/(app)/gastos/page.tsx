@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { useFamily } from "@/components/FamilyProvider";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
 import { euro, fmt, fromIso, iso, today } from "@/lib/dates";
-import { EXPENSE_CATEGORIES, balanceFor, expenseCategory } from "@/lib/expenses";
+import { CARE_CATEGORIES, EXPENSE_CATEGORIES, balanceFor, expenseCategory } from "@/lib/expenses";
+import { careBalances } from "@/lib/turns";
 import { notify } from "@/lib/push";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Expense, ExpenseCategory } from "@/lib/types";
@@ -12,7 +13,7 @@ import type { Expense, ExpenseCategory } from "@/lib/types";
 const monthKey = (d: Date) => iso(d).slice(0, 7);
 
 export default function GastosPage() {
-  const { family, members, userId, access } = useFamily();
+  const { family, members, userId, access, care } = useFamily();
   const [list, setList] = useState<Expense[] | null>(null);
   const [sheet, setSheet] = useState<"add" | "settle" | "split" | null>(null);
   const [month, setMonth] = useState(() => {
@@ -35,12 +36,15 @@ export default function GastosPage() {
     load();
   }, [load]);
 
-  const parents = members.filter((m) => m.role !== "otro");
+  const parents = members.filter((m) => m.role !== "otro" && m.access === "full");
   const other = parents.find((m) => m.user_id !== userId);
+  const nets = care ? careBalances(list ?? [], parents) : null;
+  const [payTo, setPayTo] = useState<{ to: string; amount: number } | null>(null);
   const nameOf = (uid: string) => (uid === userId ? "ti" : members.find((m) => m.user_id === uid)?.display_name ?? "otro");
   const balance = balanceFor(userId, list ?? [], members, family.expense_split_mama);
 
-  const toApprove = (list ?? []).filter((e) => e.status === "pending" && e.created_by !== userId);
+  // Un pago a un hermano concreto solo lo confirma quien lo recibe
+  const toApprove = (list ?? []).filter((e) => e.status === "pending" && e.created_by !== userId && (!e.paid_to || e.paid_to === userId));
   const waiting = (list ?? []).filter((e) => e.status === "pending" && e.created_by === userId);
   const inMonth = (list ?? []).filter((e) => e.status !== "pending" && e.date.slice(0, 7) === monthKey(month));
 
@@ -85,7 +89,41 @@ export default function GastosPage() {
         }
       />
 
-      <section className="flex flex-col gap-1.5 rounded-[22px] bg-ink p-[18px] text-white">
+      {care && nets && (
+        <section className="flex flex-col gap-2 rounded-[22px] bg-ink p-[18px] text-white">
+          <p className="text-xs font-bold tracking-wider text-[#C9CDD6] uppercase">Cuentas entre hermanos · a partes iguales</p>
+          {parents.length < 2 ? (
+            <p className="text-[13px] text-[#C9CDD6]">Cuando tus hermanos se unan, aquí verás lo que ha puesto cada uno y quién debe a quién.</p>
+          ) : (
+            parents.map((p) => {
+              const v = nets.get(p.user_id) ?? 0;
+              const me = p.user_id === userId;
+              const myNet = nets.get(userId) ?? 0;
+              return (
+                <div key={p.user_id} className="flex items-center justify-between gap-2 border-t border-white/15 pt-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{me ? "Tú" : p.display_name}</p>
+                    <p className="text-xs text-[#C9CDD6]">{Math.abs(v) < 0.005 ? "Está al día" : v > 0 ? "Ha puesto de más" : "Le falta poner"}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <p className={`text-base font-extrabold ${v < -0.005 ? "text-[#FFB4A8]" : ""}`}>{Math.abs(v) < 0.005 ? "0 €" : `${v > 0 ? "+" : "−"}${euro(Math.abs(v))}`}</p>
+                    {!me && v > 0.005 && myNet < -0.005 && (
+                      <button
+                        onClick={() => setPayTo({ to: p.user_id, amount: Math.min(v, -myNet) })}
+                        className="h-8 rounded-full bg-white px-3 text-xs font-bold text-ink print:hidden"
+                      >
+                        Pagarle
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {!care && <section className="flex flex-col gap-1.5 rounded-[22px] bg-ink p-[18px] text-white">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold tracking-wider text-[#C9CDD6] uppercase">Balance · mamá / papá {splitLabel}</p>
           <button onClick={() => setSheet("split")} className="text-xs font-bold text-[#C9CDD6] underline print:hidden">Cambiar</button>
@@ -105,7 +143,7 @@ export default function GastosPage() {
         ) : (
           <p className="text-[13px] text-[#C9CDD6]">Cuando el otro progenitor se una con el código de invitación, aquí verás quién debe a quién.</p>
         )}
-      </section>
+      </section>}
 
       {toApprove.map((e) => (
         <Card key={e.id} className="flex flex-col gap-2.5 border-2 border-papa-soft print:hidden">
@@ -114,7 +152,7 @@ export default function GastosPage() {
               <p className="text-xs font-bold text-papa-ink">{e.is_settlement ? "Confirma que has recibido este pago" : "Pendiente de tu aprobación"}</p>
               <p className="text-[15px] font-extrabold">{e.concept}</p>
               <p className="text-xs text-muted">
-                {e.is_settlement ? `Te lo envía ${nameOf(e.paid_by)}` : `Pagó ${nameOf(e.paid_by)} · ${expenseCategory(e.category).label}${e.for_who ? ` · ${e.for_who}` : ""}`}
+                {e.is_settlement ? (e.paid_to && e.paid_to !== userId ? `Pago de ${nameOf(e.paid_by)} a ${nameOf(e.paid_to)}` : `Te lo envía ${nameOf(e.paid_by)}`) : `Pagó ${nameOf(e.paid_by)} · ${expenseCategory(e.category).label}${e.for_who ? ` · ${e.for_who}` : ""}`}
               </p>
               {e.receipt_path && (
                 <button onClick={() => openReceipt(e.receipt_path!)} className="mt-1 text-xs font-bold text-mama underline">Ver ticket</button>
@@ -182,13 +220,24 @@ export default function GastosPage() {
         {list === null ? (
           <Empty>Cargando…</Empty>
         ) : inMonth.length === 0 ? (
-          <Empty>Nada este mes. Apunta lo que pagas por los niños y el reparto se calcula solo.</Empty>
+          <Empty>{care ? "Nada este mes. Apunta lo que pagas (farmacia, cuidadora…) y el reparto entre hermanos se calcula solo." : "Nada este mes. Apunta lo que pagas por los niños y el reparto se calcula solo."}</Empty>
         ) : (
           inMonth.map((e) => <ExpenseRow key={e.id} e={e} paidBy={nameOf(e.paid_by)} onRemove={() => remove(e)} onReceipt={openReceipt} />)
         )}
       </Card>
 
       {sheet === "add" && <AddExpenseSheet needsApproval={Boolean(other)} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />}
+      {payTo && (
+        <SettleSheet
+          amount={payTo.amount}
+          payer={userId}
+          payTo={payTo.to}
+          receiverName={members.find((m) => m.user_id === payTo.to)?.display_name ?? ""}
+          payerName="tú"
+          onClose={() => setPayTo(null)}
+          onSaved={() => { setPayTo(null); load(); }}
+        />
+      )}
       {sheet === "settle" && other && (
         <SettleSheet
           amount={Math.abs(balance)}
@@ -205,6 +254,8 @@ export default function GastosPage() {
 }
 
 function ExpenseRow({ e, paidBy, onRemove, onReceipt }: { e: Expense; paidBy: string; onRemove: () => void; onReceipt: (p: string) => void }) {
+  const { members, userId } = useFamily();
+  const toName = (uid: string) => (uid === userId ? "ti" : members.find((m) => m.user_id === uid)?.display_name);
   const rejected = e.status === "rejected";
   const cat = expenseCategory(e.category);
   return (
@@ -213,7 +264,7 @@ function ExpenseRow({ e, paidBy, onRemove, onReceipt }: { e: Expense; paidBy: st
       <div className="min-w-0 flex-1">
         <p className={`text-sm font-bold ${rejected ? "text-muted line-through" : ""}`}>{e.concept}</p>
         <p className="text-xs text-muted">
-          {fmt(fromIso(e.date), { day: "numeric", month: "short" })} · {e.is_settlement ? `Pago de ${paidBy}` : `Pagó ${paidBy} · ${cat.label}`}
+          {fmt(fromIso(e.date), { day: "numeric", month: "short" })} · {e.is_settlement ? `Pago de ${paidBy}${e.paid_to ? ` a ${toName(e.paid_to) ?? ""}` : ""}` : `Pagó ${paidBy} · ${cat.label}`}
           {e.for_who ? ` · ${e.for_who}` : ""}
           {e.split_mama != null && !e.is_settlement ? ` · reparto ${e.split_mama}/${100 - e.split_mama}` : ""}
           {rejected ? " · rechazado" : ""}
@@ -229,10 +280,10 @@ function ExpenseRow({ e, paidBy, onRemove, onReceipt }: { e: Expense; paidBy: st
 }
 
 function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: boolean; onClose: () => void; onSaved: () => void }) {
-  const { family, members, children, pets, userId } = useFamily();
+  const { family, members, children, pets, userId, care } = useFamily();
   const [concept, setConcept] = useState("");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState<ExpenseCategory>("ropa");
+  const [category, setCategory] = useState<ExpenseCategory>(care ? "salud" : "ropa");
   const [date, setDate] = useState(iso(today()));
   const [paidBy, setPaidBy] = useState(userId);
   const [forWho, setForWho] = useState("");
@@ -278,7 +329,7 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
     <Sheet title="Nuevo gasto" onClose={onClose}>
       <form onSubmit={save} className="flex flex-col gap-4">
         <Field label="Concepto">
-          <Input required autoFocus value={concept} onChange={(e) => setConcept(e.target.value)} placeholder="Ej. Botas de fútbol" />
+          <Input required autoFocus value={concept} onChange={(e) => setConcept(e.target.value)} placeholder={care ? "Ej. Farmacia" : "Ej. Botas de fútbol"} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Importe (€)">
@@ -290,10 +341,10 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
         </div>
         <Field label="Categoría">
           <Select value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)}>
-            {EXPENSE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {EXPENSE_CATEGORIES.filter((c) => !care || CARE_CATEGORIES.includes(c.value)).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </Select>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={care ? "" : "grid grid-cols-2 gap-3"}>
           <Field label="¿Quién lo pagó?">
             <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
               {members.filter((m) => m.role !== "otro").map((m) => (
@@ -301,21 +352,25 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
               ))}
             </Select>
           </Field>
-          <Field label="¿Para quién?">
-            <Select value={forWho} onChange={(e) => setForWho(e.target.value)}>
-              <option value="">Todos</option>
-              {[...children, ...pets].map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-            </Select>
-          </Field>
+          {!care && (
+            <Field label="¿Para quién?">
+              <Select value={forWho} onChange={(e) => setForWho(e.target.value)}>
+                <option value="">Todos</option>
+                {[...children, ...pets].map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+              </Select>
+            </Field>
+          )}
         </div>
-        <Field label={`% que paga mamá (vacío = ${family.expense_split_mama}%)`}>
-          <Input inputMode="numeric" value={customSplit} onChange={(e) => setCustomSplit(e.target.value.replace(/\D/g, ""))} placeholder={String(family.expense_split_mama)} />
-        </Field>
+        {!care && (
+          <Field label={`% que paga mamá (vacío = ${family.expense_split_mama}%)`}>
+            <Input inputMode="numeric" value={customSplit} onChange={(e) => setCustomSplit(e.target.value.replace(/\D/g, ""))} placeholder={String(family.expense_split_mama)} />
+          </Field>
+        )}
         <Field label="Foto del ticket (opcional)">
           <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="text-sm file:mr-3 file:h-10 file:rounded-xl file:border-0 file:bg-ink file:px-4 file:font-bold file:text-white" />
         </Field>
-        {needsApproval && <p className="text-xs text-muted">El otro progenitor recibirá el gasto para aprobarlo.</p>}
+        {needsApproval && <p className="text-xs text-muted">{care ? "Tus hermanos lo verán para aprobarlo. Se reparte a partes iguales." : "El otro progenitor recibirá el gasto para aprobarlo."}</p>}
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar gasto"}</Button>
       </form>
@@ -323,7 +378,7 @@ function AddExpenseSheet({ needsApproval, onClose, onSaved }: { needsApproval: b
   );
 }
 
-function SettleSheet({ amount, payer, payerName, receiverName, onClose, onSaved }: { amount: number; payer: string; payerName: string; receiverName: string; onClose: () => void; onSaved: () => void }) {
+function SettleSheet({ amount, payer, payTo, payerName, receiverName, onClose, onSaved }: { amount: number; payer: string; payTo?: string; payerName: string; receiverName: string; onClose: () => void; onSaved: () => void }) {
   const { family, userId } = useFamily();
   // Si pagas tú, el otro confirma que lo ha recibido; si te pagan a ti, queda confirmado al apuntarlo
   const iPay = payer === userId;
@@ -342,6 +397,7 @@ function SettleSheet({ amount, payer, payerName, receiverName, onClose, onSaved 
       amount: v,
       category: "otros",
       paid_by: payer,
+      paid_to: payTo ?? null,
       is_settlement: true,
       status: iPay ? "pending" : "approved",
     }).select("id").single();

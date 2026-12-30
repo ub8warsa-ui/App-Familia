@@ -8,8 +8,13 @@ export const EXPENSE_CATEGORIES: { value: ExpenseCategory; label: string; color:
   { value: "salud", label: "Médicos y farmacia", color: "#C0392B" },
   { value: "ocio", label: "Ocio y cumpleaños", color: "#E0A800" },
   { value: "mascotas", label: "Mascotas", color: "#1F7A52" },
+  { value: "cuidados", label: "Cuidadora o residencia", color: "#6B4FB8" },
+  { value: "hogar", label: "Casa y compra", color: "#C98A00" },
   { value: "otros", label: "Otros", color: "#8A90A0" },
 ];
+
+/** Las que tienen sentido en un grupo de cuidado de un mayor */
+export const CARE_CATEGORIES: ExpenseCategory[] = ["salud", "cuidados", "hogar", "ropa", "ocio", "otros"];
 
 export const expenseCategory = (c: ExpenseCategory) => EXPENSE_CATEGORIES.find((x) => x.value === c) ?? EXPENSE_CATEGORIES.at(-1)!;
 

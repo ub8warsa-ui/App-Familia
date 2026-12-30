@@ -2,17 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { guardianOn, nextHandover } from "@/lib/custody";
-import { relativeDay, today } from "@/lib/dates";
+import { addDays, relativeDay, today } from "@/lib/dates";
+import { nextTurn, turnOn } from "@/lib/turns";
 import { supabase } from "@/lib/supabase";
 import type { Child, CustodyChange, Family, Guardian, Member } from "@/lib/types";
 import { useFamily } from "./FamilyProvider";
 import { Card } from "./ui";
 
-type Summary = { id: string; name: string; kids: string; where: string | null; next: string | null; tone: Guardian | null };
+type Summary = { id: string; name: string; kids: string; where: string | null; next: string | null; turnNext?: string | null; tone: Guardian | null };
 
 /** En la pantalla Hoy: dónde están hoy los niños de tus otras familias */
 export function OtherFamilies() {
-  const { family, families, switchFamily } = useFamily();
+  const { family, families, switchFamily, userId } = useFamily();
   const [rows, setRows] = useState<Summary[]>([]);
   const others = families.filter((f) => f.id !== family.id);
   const key = others.map((f) => f.id).join(",");
@@ -33,6 +34,21 @@ export function OtherFamilies() {
         const children = (kids.data ?? []) as Child[];
         const members = (mem.data ?? []) as Member[];
         const changes = (chg.data ?? []) as CustodyChange[];
+        if (f.kind === "care") {
+          // Cuidado de un mayor: de quién es el turno
+          const now = turnOn(f, members, t);
+          const nx = nextTurn(f, members, t);
+          const who = (uid: string, name: string) => (uid === userId ? "tú" : name);
+          return {
+            id: f.id,
+            name: f.name,
+            kids: children.length ? children.map((c) => c.name).join(" y ") : "Cuidado",
+            where: now ? `turno de ${who(now.member.user_id, now.member.display_name)}` : null,
+            next: null,
+            turnNext: nx && nx.start <= addDays(t, 7) ? `${relativeDay(nx.start)} → ${who(nx.member.user_id, nx.member.display_name)}` : null,
+            tone: null,
+          } satisfies Summary;
+        }
         const nameOf = (g: Guardian) => members.find((m) => m.role === g)?.display_name ?? (g === "mama" ? "mamá" : "papá");
         const g = guardianOn(f, changes, t);
         const h = nextHandover(f, changes, t);
@@ -46,7 +62,7 @@ export function OtherFamilies() {
         } satisfies Summary;
       }),
     ).then((list) => setRows(list.filter(Boolean) as Summary[]));
-  }, [key]);
+  }, [key, userId]);
 
   if (others.length === 0 || rows.length === 0) return null;
 
@@ -60,6 +76,7 @@ export function OtherFamilies() {
             <span className="block text-xs font-bold text-muted">{r.name}</span>
             <span className="block text-sm font-bold">{r.kids}{r.where ? `, ${r.where}` : ""}</span>
             {r.next && <span className="block text-xs text-muted">Próximo cambio: {r.next}</span>}
+            {r.turnNext && <span className="block text-xs text-muted">Siguiente turno: {r.turnNext}</span>}
           </span>
           <span className="text-muted" aria-hidden="true">›</span>
         </button>

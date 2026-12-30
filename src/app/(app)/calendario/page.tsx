@@ -15,7 +15,7 @@ import type { CustodyChange, EventCategory, Guardian, Occurrence } from "@/lib/t
 const shortDate = (s: string) => fmt(fromIso(s), { day: "numeric", month: "short" });
 
 export default function CalendarioPage() {
-  const { family, children, changes, guardian, nameOf, userId, members, reload, isParent } = useFamily();
+  const { family, children, changes, guardian, nameOf, userId, members, reload, isParent, care, turn } = useFamily();
   const t = today();
   const [month, setMonth] = useState(new Date(t.getFullYear(), t.getMonth(), 1));
   const [selected, setSelected] = useState(iso(t));
@@ -55,6 +55,7 @@ export default function CalendarioPage() {
   const childName = (id: string | null) => children.find((c) => c.id === id)?.name;
   const hasCustody = family.custody_type !== "none";
   const selGuardian = guardian(fromIso(selected));
+  const selTurn = turn(fromIso(selected));
   const pendingChanges = changes.filter((c) => c.status === "pending");
   const upcomingChanges = changes.filter((c) => c.status === "approved" && c.end_date >= iso(t));
 
@@ -140,6 +141,7 @@ export default function CalendarioPage() {
             const isSel = key === selected;
             const holiday = holidays[key];
             const pending = pendingFor(key);
+            const dt = care ? turn(d) : null;
             return (
               <button
                 key={key}
@@ -147,7 +149,7 @@ export default function CalendarioPage() {
                 aria-label={`${fmt(d, { weekday: "long", day: "numeric", month: "long" })}${holiday ? `, festivo: ${holiday}` : ""}`}
                 aria-pressed={isSel}
                 className={`relative flex h-[42px] flex-col items-center justify-center gap-0.5 rounded-[10px] text-sm
-                  ${g === "mama" ? "bg-mama-soft" : g === "papa" ? "bg-papa-soft" : "bg-bg"}
+                  ${g === "mama" ? "bg-mama-soft" : g === "papa" ? "bg-papa-soft" : dt && dt.index % 2 === 1 ? "bg-[#EEE8FA]" : "bg-bg"}
                   ${outside ? "opacity-45" : ""}
                   ${isSel ? "shadow-[inset_0_0_0_2px_var(--color-ink)]" : isToday ? "shadow-[inset_0_0_0_2px_var(--color-mama)]" : ""}
                   ${holiday ? "font-extrabold text-[#C0392B]" : isToday ? "font-extrabold" : "font-semibold"}`}
@@ -159,6 +161,7 @@ export default function CalendarioPage() {
                   ))}
                 </span>
                 {pending && <span className="absolute top-0.5 right-1 text-[9px] font-black text-papa-ink">?</span>}
+                {dt && <span className="absolute top-0.5 left-1 text-[9px] font-black text-[#6B4FB8]">{dt.member.display_name.charAt(0).toUpperCase()}</span>}
               </button>
             );
           })}
@@ -169,6 +172,9 @@ export default function CalendarioPage() {
               <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-mama-soft" />Con {nameOf("mama")}</span>
               <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-papa-soft" />Con {nameOf("papa")}</span>
             </>
+          )}
+          {care && family.care_turn_days && (
+            <span className="flex items-center gap-1.5"><span className="font-black text-[#6B4FB8]">U</span>Inicial de quién tiene el turno</span>
           )}
           <span className="flex items-center gap-1.5"><span className="font-extrabold text-[#C0392B]">8</span>Festivo</span>
         </div>
@@ -181,8 +187,8 @@ export default function CalendarioPage() {
               {fmt(fromIso(selected), { weekday: "long", day: "numeric", month: "long" })}
             </h2>
             <p className="text-xs text-muted">
-              {selGuardian ? `Con ${nameOf(selGuardian)}` : ""}
-              {holidays[selected] ? `${selGuardian ? " · " : ""}Festivo: ${holidays[selected]}` : ""}
+              {selGuardian ? `Con ${nameOf(selGuardian)}` : selTurn ? `Turno de ${selTurn.member.user_id === userId ? "ti" : selTurn.member.display_name}` : ""}
+              {holidays[selected] ? `${selGuardian || selTurn ? " · " : ""}Festivo: ${holidays[selected]}` : ""}
             </p>
           </div>
           <button onClick={() => setSheet("event")} className="shrink-0 py-2 text-[13px] font-bold text-mama">
@@ -287,7 +293,7 @@ export default function CalendarioPage() {
 }
 
 function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string; onClose: () => void; onSaved: (date: string) => void }) {
-  const { family, children, nameOf } = useFamily();
+  const { family, children, nameOf, care, members } = useFamily();
   const [endTime, setEndTime] = useState("");
   const [pickupBy, setPickupBy] = useState("");
   const [returnTo, setReturnTo] = useState("");
@@ -295,7 +301,7 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
   const [repeat, setRepeat] = useState<number[]>([]);
   const [repeatUntil, setRepeatUntil] = useState("");
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState<EventCategory>("general");
+  const [category, setCategory] = useState<EventCategory>(care ? "medico" : "general");
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("");
   const [childId, setChildId] = useState("");
@@ -314,7 +320,7 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
       category,
       date,
       time: time || null,
-      child_id: childId || null,
+      child_id: childId || (care && children.length === 1 ? children[0].id : null),
       assigned_to: assignedTo || null,
       notes: notes || null,
       end_time: endTime || null,
@@ -333,11 +339,11 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
     <Sheet title="Nuevo evento" onClose={onClose}>
       <form onSubmit={save} className="flex flex-col gap-4">
         <Field label="¿Qué es?">
-          <Input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Pediatra, fútbol, cumpleaños…" />
+          <Input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={care ? "Ej. Cardiólogo, análisis, fisio…" : "Ej. Pediatra, fútbol, cumpleaños…"} />
         </Field>
         <Field label="Tipo">
           <Select value={category} onChange={(e) => setCategory(e.target.value as EventCategory)}>
-            {CATEGORIES.map((c) => (
+            {CATEGORIES.filter((c) => !care || ["medico", "general", "cumple", "recogida"].includes(c.value)).map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}
               </option>
@@ -352,9 +358,11 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </Field>
         </div>
-        <Field label="Termina (opcional)">
-          <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-        </Field>
+        {!care && (
+          <Field label="Termina (opcional)">
+            <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+          </Field>
+        )}
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 text-xs font-bold text-muted">¿Se repite cada semana?</legend>
           <div className="grid grid-cols-7 gap-1">
@@ -380,7 +388,7 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             </Field>
           )}
         </fieldset>
-        {children.length > 0 && (
+        {children.length > (care ? 1 : 0) && (
           <Field label="¿Para quién?">
             <Select value={childId} onChange={(e) => setChildId(e.target.value)}>
               <option value="">Toda la familia</option>
@@ -392,6 +400,25 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             </Select>
           </Field>
         )}
+        {care ? (
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-xs font-bold text-muted">¿Quién le acompaña?</legend>
+            <div className="flex flex-wrap gap-2">
+              {members.map((m) => (
+                <button
+                  key={m.user_id}
+                  type="button"
+                  aria-pressed={assignedTo === m.display_name}
+                  onClick={() => setAssignedTo(assignedTo === m.display_name ? "" : m.display_name)}
+                  className={`h-10 rounded-full px-4 text-sm font-bold ${assignedTo === m.display_name ? "bg-ink text-white" : "bg-white"}`}
+                >
+                  {m.display_name}
+                </button>
+              ))}
+            </div>
+            <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="U otra persona…" aria-label="Otra persona" className="mt-1" />
+          </fieldset>
+        ) : (<>
         <div className="grid grid-cols-2 gap-3">
           <Field label={category === "recogida" ? "¿Quién recoge?" : "¿Quién lo lleva?"}>
             <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="Ej. Papá, abuela…" />
@@ -414,8 +441,9 @@ function AddEventSheet({ defaultDate, onClose, onSaved }: { defaultDate: string;
             <Input value={returnOther} onChange={(e) => setReturnOther(e.target.value)} placeholder="Ej. a casa de los abuelos" />
           </Field>
         )}
+        </>)}
         <Field label="Notas (opcional)">
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej. traer cartilla, ropa de deporte…" />
+          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={care ? "Ej. ir en ayunas, llevar los informes…" : "Ej. traer cartilla, ropa de deporte…"} />
         </Field>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>

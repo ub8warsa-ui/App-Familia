@@ -13,15 +13,15 @@ import { errorMessage, supabase } from "@/lib/supabase";
 import type { Access, Member } from "@/lib/types";
 
 const ACCESS_LEVELS: { value: Access; label: string; help: string }[] = [
-  { value: "full", label: "Todo", help: "Calendario, fichas, gastos y mensajes. Para los padres." },
-  { value: "care", label: "Cuidador", help: "Calendario, tareas y fichas de salud. Sin gastos ni mensajes." },
+  { value: "full", label: "Todo", help: "Calendario, fichas, gastos y mensajes. Para los padres o los hermanos que cuidan." },
+  { value: "care", label: "Cuidador", help: "Calendario, tareas, fichas de salud y diario. Sin gastos ni mensajes." },
   { value: "calendar", label: "Solo calendario", help: "Ve el calendario, las recogidas y las tareas." },
   { value: "pets", label: "Solo mascotas", help: "Ve únicamente las fichas de las mascotas." },
 ];
 const accessLabel = (a: Access) => ACCESS_LEVELS.find((x) => x.value === a)?.label ?? a;
 
 export default function FamiliaPage() {
-  const { family, members, children, pets, userId, access, isParent } = useFamily();
+  const { family, members, children, pets, userId, access, isParent, care } = useFamily();
   const [sheet, setSheet] = useState<"child" | "pet" | null>(null);
   const [member, setMember] = useState<Member | null>(null);
   const canSeeProfiles = access === "full" || access === "care";
@@ -42,10 +42,10 @@ export default function FamiliaPage() {
       {access !== "pets" && (
         <Card className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-extrabold">Hijos</h2>
+            <h2 className="text-base font-extrabold">{care ? "A quién cuidáis" : "Hijos"}</h2>
             {canSeeProfiles && <button onClick={() => setSheet("child")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>}
           </div>
-          {children.length === 0 && <Empty>Todavía no hay ningún hijo añadido.</Empty>}
+          {children.length === 0 && <Empty>{care ? "Añade a la persona que cuidáis." : "Todavía no hay ningún hijo añadido."}</Empty>}
           {children.map((c, i) => {
             const age = ageFrom(c.birthdate);
             const body = (
@@ -70,7 +70,7 @@ export default function FamiliaPage() {
         </Card>
       )}
 
-      <Card className="flex flex-col gap-3">
+      {(!care || pets.length > 0) && <Card className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold">Mascotas</h2>
           <button onClick={() => setSheet("pet")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>
@@ -86,7 +86,7 @@ export default function FamiliaPage() {
             <span className="text-muted" aria-hidden="true">›</span>
           </Link>
         ))}
-      </Card>
+      </Card>}
 
       <Card className="flex flex-col">
         <h2 className="text-base font-extrabold">Personas en la familia</h2>
@@ -123,7 +123,7 @@ export default function FamiliaPage() {
 }
 
 function MemberSheet({ member, onClose }: { member: Member; onClose: () => void }) {
-  const { family, reload } = useFamily();
+  const { family, reload, care } = useFamily();
   const [access, setAccess] = useState<Access>(member.access);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +156,9 @@ function MemberSheet({ member, onClose }: { member: Member; onClose: () => void 
         </Field>
         <p className="-mt-2 text-xs text-muted">{ACCESS_LEVELS.find((a) => a.value === access)?.help}</p>
         {isGuardian && access !== "full" && (
-          <p className="rounded-xl bg-papa-soft px-3 py-2 text-xs font-semibold text-papa-ink">Ojo: es {roleLabel[member.role]}. Con menos acceso no podrá aprobar gastos ni cambios.</p>
+          <p className="rounded-xl bg-papa-soft px-3 py-2 text-xs font-semibold text-papa-ink">
+            Ojo: es {roleLabel[member.role]}. Con menos acceso no podrá aprobar gastos{care ? " ni entrará en los turnos" : " ni cambios"}.
+          </p>
         )}
         <ErrorText>{error}</ErrorText>
         <Button onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>

@@ -6,7 +6,7 @@ import type { Child } from "@/lib/types";
 import { useFamily } from "./FamilyProvider";
 import { Button, ErrorText, Field, Input, Select, Sheet } from "./ui";
 
-const FIELDS: { key: keyof Child; label: string; placeholder?: string; type?: string; section: string }[] = [
+const ALL_FIELDS: { key: keyof Child; label: string; placeholder?: string; type?: string; section: string }[] = [
   { key: "name", label: "Nombre", section: "Datos" },
   { key: "birthdate", label: "Fecha de nacimiento", type: "date", section: "Datos" },
   { key: "allergies", label: "Alergias", placeholder: "Ej. penicilina, frutos secos", section: "Salud" },
@@ -24,7 +24,19 @@ const FIELDS: { key: keyof Child; label: string; placeholder?: string; type?: st
 
 /** Crear o editar la ficha de un hijo/a */
 export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose: () => void; onDeleted?: () => void }) {
-  const { family, reload, nameOf } = useFamily();
+  const { family, reload, nameOf, care } = useFamily();
+  // En el cuidado de un mayor no hay colegio y el médico es el de cabecera
+  const FIELDS = care
+    ? ALL_FIELDS.filter((f) => f.section !== "Colegio").map((f) =>
+        f.key === "pediatrician"
+          ? { ...f, label: "Médico de cabecera", placeholder: "Ej. Dr. Gómez" }
+          : f.key === "pediatrician_phone"
+            ? { ...f, label: "Teléfono del médico / centro" }
+            : f.key === "notes"
+              ? { ...f, placeholder: "Rutinas, comidas, movilidad, teléfono de la cuidadora…" }
+              : f,
+      )
+    : ALL_FIELDS;
   const [side, setSide] = useState<Child["parent_side"]>(item?.parent_side ?? "both");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map((f) => [f.key, (item?.[f.key] as string | null) ?? ""])),
@@ -35,7 +47,7 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const row = { ...Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null])), parent_side: side };
+    const row = { ...Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null])), parent_side: care ? "both" : side };
     const { error } = item
       ? await supabase.from("children").update(row).eq("id", item.id)
       : await supabase.from("children").insert({ ...row, family_id: family.id });
@@ -58,7 +70,7 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
   const visible = item ? FIELDS : FIELDS.filter((f) => ["name", "birthdate", "allergies"].includes(f.key));
 
   return (
-    <Sheet title={item ? `Editar ficha de ${item.name}` : "Añadir hijo/a"} onClose={onClose}>
+    <Sheet title={item ? `Editar ficha de ${item.name}` : care ? "Añadir persona" : "Añadir hijo/a"} onClose={onClose}>
       <form onSubmit={save} className="flex flex-col gap-4">
         {sections.map((s) => {
           const fields = visible.filter((f) => f.section === s);
@@ -80,7 +92,7 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
             </fieldset>
           );
         })}
-        {family.custody_type !== "none" || item ? (
+        {!care && (family.custody_type !== "none" || item) ? (
           <Field label="¿De quién es hijo/a?">
             <Select value={side} onChange={(e) => setSide(e.target.value as Child["parent_side"])}>
               <option value="both">De los dos</option>
@@ -89,7 +101,11 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
             </Select>
           </Field>
         ) : null}
-        {!item && <p className="text-xs text-muted">Pediatra, colegio, vacunas o documentos los puedes añadir después desde su ficha.</p>}
+        {!item && (
+          <p className="text-xs text-muted">
+            {care ? "Médico, medicación o documentos los puedes añadir después desde su ficha." : "Pediatra, colegio, vacunas o documentos los puedes añadir después desde su ficha."}
+          </p>
+        )}
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
         {item && <Button type="button" variant="danger" onClick={remove}>Borrar a {item.name}</Button>}

@@ -50,7 +50,11 @@ type Payload = { title: string; body: string; url: string; tag?: string };
 // ---------- Envío ----------
 
 async function membersOf(familyId: string): Promise<Member[]> {
-  const { data } = await db.from("family_members").select("user_id, display_name, role, access, notify_prefs").eq("family_id", familyId);
+  const { data } = await db
+    .from("family_members")
+    .select("user_id, display_name, role, access, notify_prefs")
+    .eq("family_id", familyId)
+    .order("created_at");
   return (data ?? []) as Member[];
 }
 
@@ -135,6 +139,22 @@ const PRESETS: Record<string, string> = {
   "2-2-5-5": "AABBAAAAABBBBB",
   sole: "AAAAAAAAAAAAAA",
 };
+
+// Cuidado de un mayor: quién tiene el turno un día (mismo cálculo que la app)
+// deno-lint-ignore no-explicit-any
+function turnOn(f: any, members: Member[], day: string): Member | null {
+  if (f.kind !== "care" || !f.care_turn_days || !f.care_anchor) return null;
+  const carers = members.filter((m) => m.role !== "otro" && m.access === "full");
+  const order: string[] = f.care_rotation ?? [];
+  const list = [
+    ...(order.map((id) => carers.find((m) => m.user_id === id)).filter(Boolean) as Member[]),
+    ...carers.filter((m) => !order.includes(m.user_id)),
+  ];
+  if (list.length === 0) return null;
+  const diff = Math.round((utc(day) - utc(f.care_anchor)) / 86400000);
+  const k = Math.floor(diff / f.care_turn_days);
+  return list[((k % list.length) + list.length) % list.length];
+}
 
 // deno-lint-ignore no-explicit-any
 function guardianOn(f: any, changes: any[], day: string): string | null {
@@ -230,6 +250,28 @@ async function daily() {
     const people = members.filter((m) => ["full", "care", "calendar"].includes(m.access));
     if (people.length === 0) continue;
     const guardianName = (g: string) => members.find((m) => m.role === g)?.display_name ?? (g === "mama" ? "mamá" : "papá");
+
+    // Cuidado de un mayor: ¿mañana cambia el turno?
+    if (f.kind === "care") {
+      const now = turnOn(f, members, today);
+      const next = turnOn(f, members, tomorrow);
+      if (now && next && now.user_id !== next.user_id) {
+        const { data: kids } = await db.from("children").select("name").eq("family_id", f.id);
+        const person = (kids ?? []).map((k) => k.name).join(" y ") || "la persona que cuidáis";
+        sent += await sendTo(f.id, [next], "reminders", {
+          title: "Mañana empieza tu turno",
+          body: `Te toca cuidar de ${person}${f.care_turn_days > 1 ? ` durante ${f.care_turn_days === 7 ? "una semana" : `${f.care_turn_days} días`}` : ""}.`,
+          url: "/",
+          tag: `turn-${f.id}`,
+        });
+        sent += await sendTo(f.id, [now], "reminders", {
+          title: "Mañana termina tu turno",
+          body: `Le toca a ${next.display_name}. Si hay algo que contarle, déjalo en el diario.`,
+          url: "/",
+          tag: `turn-${f.id}`,
+        });
+      }
+    }
 
     // ¿Mañana cambian de casa?
     const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");

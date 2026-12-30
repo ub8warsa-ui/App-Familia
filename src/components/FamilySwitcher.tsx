@@ -49,7 +49,7 @@ export function FamilyList({ onClose }: { onClose: () => void }) {
           );
         })}
         <p className="mt-2 text-xs text-muted">
-          ¿Tienes hijos de otra relación, o eres abuelo/a de varios nietos? Cada grupo puede ser una familia distinta, con su propio calendario, gastos y personas.
+          ¿Hijos de otra relación, varios nietos o cuidas de tus padres? Cada grupo tiene su propio calendario, gastos y personas.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <Link href="/bienvenida?modo=crear" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">

@@ -1,4 +1,4 @@
-export type Role = "mama" | "papa" | "otro";
+export type Role = "mama" | "papa" | "cuida" | "otro";
 export type Guardian = "mama" | "papa";
 
 export type CustodyType = "alternate_weeks" | "alternate_weekends" | "2-2-3" | "2-2-5-5" | "sole" | "custom" | "none";
@@ -14,6 +14,24 @@ export type Family = {
   region: string | null;
   join_code: string;
   expense_split_mama: number;
+  /** kids = hijos · care = cuidar de un mayor */
+  kind: "kids" | "care";
+  /** Orden de los turnos (ids); vacío = orden de llegada */
+  care_rotation: string[] | null;
+  /** Días de cada turno; vacío = sin turnos */
+  care_turn_days: number | null;
+  /** Lunes en que empezó el primer turno */
+  care_anchor: string | null;
+};
+
+export type CareNote = {
+  id: string;
+  family_id: string;
+  child_id: string | null;
+  author: string;
+  body: string;
+  mood: "bien" | "regular" | "mal" | null;
+  created_at: string;
 };
 
 export type Member = {
@@ -100,9 +118,11 @@ export type Expense = {
   receipt_path: string | null;
   split_mama: number | null;
   is_settlement: boolean;
+  /** En un pago entre hermanos: quién lo recibe */
+  paid_to: string | null;
 };
 
-export type ExpenseCategory = "ropa" | "colegio" | "comedor" | "extraescolares" | "salud" | "ocio" | "mascotas" | "otros";
+export type ExpenseCategory = "ropa" | "colegio" | "comedor" | "extraescolares" | "salud" | "ocio" | "mascotas" | "cuidados" | "hogar" | "otros";
 
 export type CustodyChange = {
   id: string;

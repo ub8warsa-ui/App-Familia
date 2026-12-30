@@ -50,7 +50,8 @@ export default function TodasPage() {
         ]);
         const members = (mem.data ?? []) as Member[];
         const me = members.find((m) => m.user_id === userId);
-        if (!fam.data || !me) return null;
+        // Las familias de cuidado de un mayor no tienen niños que mostrar aquí
+        if (!fam.data || !me || (fam.data as Family).kind === "care") return null;
         return {
           family: fam.data as Family,
           color: FAMILY_COLORS[i % FAMILY_COLORS.length],

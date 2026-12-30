@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { getActiveFamily, setActiveFamily } from "@/lib/activeFamily";
 import { guardianOn } from "@/lib/custody";
+import { turnOn, type Turn } from "@/lib/turns";
 import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet } from "@/lib/types";
 
 type FamilyState = {
@@ -23,6 +24,10 @@ type FamilyState = {
   changes: CustodyChange[];
   /** Con quién están los niños ese día (ciclo + cambios aprobados) */
   guardian: (d: Date) => Guardian | null;
+  /** Familia para cuidar de un mayor (no de hijos) */
+  care: boolean;
+  /** Turno de cuidado de ese día (solo familias de cuidado) */
+  turn: (d: Date) => Turn | null;
   /** Nombre que se muestra para mamá/papá */
   nameOf: (g: Guardian) => string;
   reload: () => Promise<void>;
@@ -100,7 +105,9 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       children: (kids.data ?? []) as Child[],
       pets: (pets.data ?? []) as Pet[],
       changes,
-      guardian: (d) => guardianOn(family, changes, d),
+      guardian: (d) => (family.kind === "care" ? null : guardianOn(family, changes, d)),
+      care: family.kind === "care",
+      turn: (d) => (family.kind === "care" ? turnOn(family, members, d) : null),
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,
       families,

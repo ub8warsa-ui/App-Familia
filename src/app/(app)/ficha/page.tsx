@@ -28,7 +28,7 @@ const shortDate = (s: string | null) => (s ? fmt(fromIso(s), { day: "numeric", m
 function Ficha() {
   const id = useSearchParams().get("id");
   const router = useRouter();
-  const { family, children } = useFamily();
+  const { family, children, care } = useFamily();
   const child = children.find((c) => c.id === id);
   const [records, setRecords] = useState<HealthRecord[]>([]);
   const [docs, setDocs] = useState<DocumentRow[]>([]);
@@ -90,7 +90,7 @@ function Ficha() {
       <div className="flex items-center justify-between">
         <Link href="/familia" className="py-2 text-[13px] font-bold text-mama">‹ Familia</Link>
         <div className="flex gap-4">
-          <Link href={`/agenda?f=${child.family_id}&c=${child.id}`} className="py-2 text-[13px] font-bold text-mama">Su día</Link>
+          {!care && <Link href={`/agenda?f=${child.family_id}&c=${child.id}`} className="py-2 text-[13px] font-bold text-mama">Su día</Link>}
           <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
         </div>
       </div>
@@ -113,7 +113,7 @@ function Ficha() {
         <h2 className="text-base font-extrabold">Salud</h2>
         <InfoGrid
           items={[
-            ["Pediatra", child.pediatrician],
+            [care ? "Médico de cabecera" : "Pediatra", child.pediatrician],
             ["Teléfono", child.pediatrician_phone && <a className="text-mama underline" href={`tel:${child.pediatrician_phone}`}>{child.pediatrician_phone}</a>],
             ["Centro de salud", child.health_center],
             ["Grupo sanguíneo", child.blood_type],
@@ -123,6 +123,15 @@ function Ficha() {
         />
       </Card>
 
+      {care ? (
+        <Card className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold">Notas</h2>
+            <button onClick={() => setSheet("edit")} className="py-1 text-xs font-bold text-mama">{child.notes ? "Cambiar" : "+ Añadir"}</button>
+          </div>
+          {child.notes ? <p className="text-sm whitespace-pre-line">{child.notes}</p> : <p className="text-sm text-muted">Rutinas, comidas, movilidad, contactos…</p>}
+        </Card>
+      ) : (
       <Card className="flex flex-col gap-2.5">
         <h2 className="text-base font-extrabold">Colegio</h2>
         <InfoGrid
@@ -158,6 +167,7 @@ function Ficha() {
           )}
         </div>
       </Card>
+      )}
 
       <Card className="flex flex-col">
         <SectionHead title="Medicación" onAdd={() => setSheet("medicacion")} />

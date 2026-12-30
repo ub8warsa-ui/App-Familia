@@ -15,7 +15,7 @@ const PREFS: { key: string; label: string; help: string; onlyFull?: boolean }[] 
 ];
 
 export function NotificationsCard() {
-  const { family, me, userId, access, reload } = useFamily();
+  const { family, me, userId, access, reload, care } = useFamily();
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +129,9 @@ export function NotificationsCard() {
 
       <div className="flex flex-col">
         <p className="mb-1 text-xs font-bold text-muted">Qué quieres recibir (en todos tus dispositivos)</p>
-        {PREFS.filter((p) => !p.onlyFull || access === "full").map((p) => (
+        {PREFS.filter((p) => (!p.onlyFull || access === "full") && !(care && p.key === "changes"))
+          .map((p) => (care && p.key === "reminders" ? { ...p, help: "Cuando cambia el turno y las citas de mañana (cada tarde)." } : p))
+          .map((p) => (
           <label key={p.key} className="flex min-h-11 items-center gap-3 border-t border-[#EEF0F3] py-2">
             <input type="checkbox" checked={prefs[p.key] !== false} onChange={() => toggle(p.key)} className="h-5 w-5 shrink-0 accent-ink" />
             <span>

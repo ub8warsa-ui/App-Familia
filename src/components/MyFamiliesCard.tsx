@@ -35,7 +35,7 @@ export function MyFamiliesCard() {
         <p className="text-xs text-muted">
           {families.length > 1
             ? `Estás en ${families.length} familias. Ahora ves «${family.name}».`
-            : "Si tienes hijos de otra relación, puedes llevar cada familia por separado y cambiar entre ellas."}
+            : "Si tienes hijos de otra relación o cuidas de tus padres, puedes llevar cada grupo por separado y cambiar entre ellos."}
         </p>
       </div>
       <Button variant="secondary" onClick={() => setOpen(true)}>

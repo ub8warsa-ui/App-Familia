@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useFamily } from "@/components/FamilyProvider";
+import { CareToday } from "@/components/CareToday";
 import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { InviteCard } from "@/components/InviteCard";
 import { OtherFamilies } from "@/components/OtherFamilies";
@@ -16,6 +17,11 @@ import { fetchOccurrences } from "@/lib/occurrences";
 import type { Expense, HealthRecord, Occurrence, Task } from "@/lib/types";
 
 export default function HoyPage() {
+  const { care } = useFamily();
+  return care ? <CareToday /> : <KidsToday />;
+}
+
+function KidsToday() {
   const { family, me, members, children, pets, userId, changes, guardian, nameOf, access, isParent } = useFamily();
   const [events, setEvents] = useState<Occurrence[] | null>(null);
   const [nextMedical, setNextMedical] = useState<Occurrence | null>(null);

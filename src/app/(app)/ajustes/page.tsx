@@ -6,13 +6,17 @@ import { CustodyEditor, type CustodyDraft } from "@/components/CustodyEditor";
 import { useFamily } from "@/components/FamilyProvider";
 import { MyFamiliesCard } from "@/components/MyFamiliesCard";
 import { NotificationsCard } from "@/components/NotificationsCard";
+import { TurnsEditor, type TurnsDraft } from "@/components/TurnsEditor";
 import { Button, Card, ErrorText, Field, Input, PageHeader } from "@/components/ui";
 import { defaultAnchor, presetFor } from "@/lib/custody";
-import { today } from "@/lib/dates";
+import { iso, mondayOf, today } from "@/lib/dates";
+import { rotation } from "@/lib/turns";
 import { errorMessage, supabase } from "@/lib/supabase";
 
 export default function AjustesPage() {
-  const { family, me, userId, reload, isParent } = useFamily();
+  const { family, me, members, userId, reload, isParent, care } = useFamily();
+  const people = rotation(family, members);
+  const [turns, setTurns] = useState<TurnsDraft>({ days: family.care_turn_days, order: people.map((p) => p.user_id) });
   const [familyName, setFamilyName] = useState(family.name);
   const [myName, setMyName] = useState(me.display_name);
   const [draft, setDraft] = useState<CustodyDraft>({
@@ -32,8 +36,18 @@ export default function AjustesPage() {
     setError(null);
     setSaved(false);
     const none = draft.custody_type === "none";
+    // Si cambian los turnos, el primero de la lista empieza ahora (este lunes, o hoy si son por días)
+    const turnsChanged = turns.days !== family.care_turn_days || turns.order.join() !== people.map((p) => p.user_id).join();
+    const careUpdate = {
+      name: familyName,
+      care_turn_days: turns.days,
+      care_rotation: turns.order,
+      ...(turnsChanged ? { care_anchor: iso(turns.days && turns.days % 7 === 0 ? mondayOf(today()) : today()) } : {}),
+    };
     const [a, b] = await Promise.all([
-      isParent ? supabase
+      isParent && care
+        ? supabase.from("families").update(careUpdate).eq("id", family.id)
+        : isParent ? supabase
         .from("families")
         .update({
           name: familyName,
@@ -66,7 +80,7 @@ export default function AjustesPage() {
 
       <Card className="flex flex-col gap-4">
         {isParent && (
-          <Field label="Nombre de la familia">
+          <Field label={care ? "Nombre del grupo" : "Nombre de la familia"}>
             <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} />
           </Field>
         )}
@@ -75,11 +89,24 @@ export default function AjustesPage() {
         </Field>
       </Card>
 
+      {isParent && care && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-base font-extrabold">Turnos</h2>
+          <TurnsEditor value={turns} onChange={setTurns} people={people} />
+        </Card>
+      )}
+      {isParent && care && (
+        <Button onClick={save} disabled={busy}>
+          {busy ? "Guardando…" : "Guardar turnos"}
+        </Button>
+      )}
+      {isParent && care && saved && <p className="-mt-2 text-center text-sm font-bold text-pet-ink">✓ Turnos guardados</p>}
+
       <MyFamiliesCard />
 
       <NotificationsCard />
 
-      {isParent && (
+      {isParent && !care && (
       <Card className="flex flex-col gap-3">
         <h2 className="text-base font-extrabold">Custodia y festivos</h2>
         <CustodyEditor value={draft} onChange={setDraft} />

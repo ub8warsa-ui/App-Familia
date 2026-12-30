@@ -118,4 +118,4 @@ export function PlusIcon() {
   );
 }
 
-export const roleLabel = { mama: "mamá", papa: "papá", otro: "familiar" } as const;
+export const roleLabel = { mama: "mamá", papa: "papá", cuida: "familiar que cuida", otro: "familiar" } as const;

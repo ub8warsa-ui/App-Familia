@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { CustodyEditor, defaultDraft } from "@/components/CustodyEditor";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
 import { setActiveFamily } from "@/lib/activeFamily";
+import { TURN_OPTIONS } from "@/lib/turns";
 import { errorMessage, supabase } from "@/lib/supabase";
 import type { Role } from "@/lib/types";
 
@@ -27,6 +28,10 @@ function Bienvenida() {
   const [role, setRole] = useState<Role>("mama");
   const [familyName, setFamilyName] = useState("");
   const [custody, setCustody] = useState(defaultDraft());
+  const [kind, setKind] = useState<"kids" | "care">(params.get("tipo") === "cuidado" ? "care" : "kids");
+  const [person, setPerson] = useState("");
+  const [turnDays, setTurnDays] = useState<number | null>(7);
+  const care = mode === "create" && kind === "care";
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +56,16 @@ function Bienvenida() {
     setError(null);
     setBusy(true);
     try {
-      if (mode === "create") {
+      if (care) {
+        const { data: fid, error } = await supabase.rpc("create_care_family", {
+          p_name: familyName,
+          p_display_name: name,
+          p_person: person,
+          p_turn_days: turnDays,
+        });
+        if (error) throw error;
+        setActiveFamily(fid as string);
+      } else if (mode === "create") {
         const none = custody.custody_type === "none";
         const { data: fid, error } = await supabase.rpc("create_family", {
           p_name: familyName || `Familia de ${name}`,
@@ -93,8 +107,8 @@ function Bienvenida() {
         <h1 className="text-[28px] font-extrabold tracking-tight">{extra ? "Otra familia" : "¡Bienvenido! 👋"}</h1>
         <p className="mt-1 text-sm text-muted">
           {extra
-            ? "Por ejemplo, para tus hijos de otra relación. Tendrá su propio calendario, gastos y personas, y podrás cambiar entre familias cuando quieras."
-            : "Vamos a preparar tu familia en un minuto."}
+            ? "Por ejemplo, para tus hijos de otra relación o para cuidar de tus padres con tus hermanos. Tendrá su propio calendario, gastos y personas, y podrás cambiar entre ellas cuando quieras."
+            : "Vamos a prepararlo en un minuto."}
         </p>
       </div>
 
@@ -112,19 +126,62 @@ function Bienvenida() {
         ))}
       </div>
 
+      {mode === "create" && (
+        <div className="grid grid-cols-2 gap-3">
+          {(
+            [
+              ["kids", "👨‍👩‍👧", "Mis hijos", "Custodia, colegio, actividades"],
+              ["care", "🧓", "Cuidar de un mayor", "Turnos entre hermanos, médicos"],
+            ] as const
+          ).map(([k, icon, title, help]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              aria-pressed={kind === k}
+              className={`flex flex-col items-start gap-1 rounded-[18px] border-2 bg-white p-3.5 text-left ${kind === k ? "border-ink" : "border-transparent"}`}
+            >
+              <span className="text-2xl" aria-hidden="true">{icon}</span>
+              <span className="text-sm font-extrabold">{title}</span>
+              <span className="text-xs text-muted">{help}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-[20px] bg-white p-5">
         <Field label="Tu nombre">
           <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Laura" />
         </Field>
-        <Field label={extra ? "¿Quién eres en esta familia?" : "¿Quién eres en la familia?"}>
-          <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            <option value="mama">Mamá</option>
-            <option value="papa">Papá</option>
-            <option value="otro">Otro (abuelo/a, cuidador/a…)</option>
-          </Select>
-        </Field>
+        {!care && (
+          <Field label={extra ? "¿Quién eres en esta familia?" : "¿Quién eres en la familia?"}>
+            <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              <option value="mama">Mamá</option>
+              <option value="papa">Papá</option>
+              {mode === "join" && <option value="cuida">Hijo/a o hermano/a que cuida</option>}
+              <option value="otro">Otro (abuelo/a, cuidador/a…)</option>
+            </Select>
+          </Field>
+        )}
 
-        {mode === "create" ? (
+        {care ? (
+          <>
+            <Field label="¿A quién vais a cuidar?">
+              <Input required value={person} onChange={(e) => setPerson(e.target.value)} placeholder="Ej. Papá Aldo" />
+            </Field>
+            <Field label="¿Cómo os turnáis?">
+              <Select value={turnDays ?? ""} onChange={(e) => setTurnDays(e.target.value ? Number(e.target.value) : null)}>
+                {TURN_OPTIONS.map((o) => (
+                  <option key={o.label} value={o.days ?? ""}>{o.label}</option>
+                ))}
+              </Select>
+            </Field>
+            <p className="-mt-2 text-xs text-muted">Empiezas tú esta semana. Cuando tus hermanos se unan con el código, entran en los turnos. Podrás cambiar el orden en Ajustes.</p>
+            <Field label="Nombre del grupo (opcional)">
+              <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder={person ? `Cuidado de ${person}` : "Ej. Cuidado de papá"} />
+            </Field>
+          </>
+        ) : mode === "create" ? (
           <>
             <Field label="Nombre de la familia (opcional)">
               <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="Ej. Familia García" />
@@ -146,7 +203,7 @@ function Bienvenida() {
 
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>
-          {busy ? "Un momento…" : mode === "create" ? "Crear familia" : "Unirme a la familia"}
+          {busy ? "Un momento…" : care ? "Empezar" : mode === "create" ? "Crear familia" : "Unirme a la familia"}
         </Button>
       </form>
     </main>
