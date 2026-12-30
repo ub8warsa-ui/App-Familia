@@ -215,16 +215,19 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const rpc = async (fn: string, args: Record<string, unknown>) => {
-    const { data, error } = await supabase.rpc(fn, args);
-    if (error) throw error;
-    return data as string;
-  };
-  const rel = (p_kind: string, p_a: string, p_b: string, extra: Record<string, unknown> = {}) =>
-    rpc("add_relation", { p_kind, p_a, p_b, ...extra });
-
   async function save(e: FormEvent) {
     e.preventDefault();
+    // Personas creadas en este intento: si algo falla a mitad, se borran para no dejar restos
+    const created: string[] = [];
+    const rpc = async (fn: string, args: Record<string, unknown>) => {
+      const { data, error } = await supabase.rpc(fn, args);
+      if (error) throw error;
+      if (fn === "create_person") created.push(data as string);
+      return data as string;
+    };
+    const rel = (p_kind: string, p_a: string, p_b: string, extra: Record<string, unknown> = {}) =>
+      rpc("add_relation", { p_kind, p_a, p_b, ...extra });
+
     setBusy(true);
     setError(null);
     try {
@@ -260,6 +263,7 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
       }
       onSaved();
     } catch (err) {
+      for (const id of created) await supabase.rpc("delete_person", { p_person: id });
       setError(errorMessage(err));
     } finally {
       setBusy(false);

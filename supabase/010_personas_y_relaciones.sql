@@ -171,7 +171,7 @@ begin
   if to_regclass('pg_temp._want') is null then
     create temp table _want (user_id uuid primary key, name text, role text, access text, label text, related uuid, rank int) on commit drop;
   end if;
-  delete from _want;
+  truncate _want;  -- Supabase no deja DELETE sin WHERE
 
   if f.kind = 'kids' then
     -- Padres y madres de los niños del círculo: acceso completo
