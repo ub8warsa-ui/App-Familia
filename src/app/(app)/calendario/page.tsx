@@ -1,5 +1,6 @@
 "use client";
 
+import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useFamily } from "@/components/FamilyProvider";
 import { TurnChanges } from "@/components/TurnChanges";
@@ -92,6 +93,7 @@ export default function CalendarioPage() {
           </button>
         }
       />
+      <FamilySwitcher always />
 
       {pendingChanges.map((c) => {
         const mine = c.requested_by === userId;

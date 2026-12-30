@@ -13,13 +13,33 @@ const items: {
   icon: ReactNode;
   access: Access[];
   multi?: boolean;
+  /** Pestaña del círculo que estás viendo: lleva su nombre */
+  circle?: boolean;
 }[] = [
   {
     href: "/",
+    label: "Inicio",
+    access: ["full", "care", "calendar", "pets"],
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <circle cx="12" cy="12" r="9" strokeDasharray="3 3" />
+        <circle cx="12" cy="3" r="1.6" fill="currentColor" />
+        <circle cx="20" cy="15" r="1.6" fill="currentColor" />
+        <circle cx="4" cy="15" r="1.6" fill="currentColor" />
+      </>
+    ),
+  },
+  {
+    href: "/hoy",
     label: "Hoy",
     access: ["full", "care", "calendar"],
+    circle: true,
     icon: (
-      <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+      </>
     ),
   },
   {
@@ -30,20 +50,6 @@ const items: {
       <>
         <rect x="3" y="4" width="18" height="18" rx="2" />
         <path d="M16 2v4M8 2v4M3 10h18" />
-      </>
-    ),
-  },
-  {
-    href: "/circulo",
-    label: "Círculo",
-    access: ["full", "care", "calendar", "pets"],
-    icon: (
-      <>
-        <circle cx="12" cy="12" r="3" />
-        <circle cx="12" cy="12" r="9" strokeDasharray="3 3" />
-        <circle cx="12" cy="3" r="1.6" fill="currentColor" />
-        <circle cx="20" cy="15" r="1.6" fill="currentColor" />
-        <circle cx="4" cy="15" r="1.6" fill="currentColor" />
       </>
     ),
   },
@@ -99,7 +105,10 @@ export function BottomNav() {
     };
   }, [pathname, family.id, userId, access]);
 
-  const visible = items.filter((i) => i.access.includes(access) && (!i.multi || families.length > 1));
+  const circleName = (family.name.split(" y ")[0] ?? family.name).replace(/^Cuidado de /, "");
+  const visible = items
+    .filter((i) => i.access.includes(access) && (!i.multi || families.length > 1))
+    .map((i) => (i.circle ? { ...i, label: circleName.length > 10 ? `${circleName.slice(0, 9)}…` : circleName } : i));
   if (visible.length < 2) return null;
   return (
     <nav

@@ -10,14 +10,22 @@ export function FamilySwitcher({ always = false }: { always?: boolean }) {
   const { family, families } = useFamily();
   const [open, setOpen] = useState(false);
   if (families.length < 2 && !always) return null;
+  if (families.length < 2)
+    return (
+      <p className="-mt-2 flex h-9 items-center self-start rounded-full bg-white px-3.5 text-[13px] font-bold">
+        <span className="mr-1.5 font-semibold text-muted">De:</span>
+        {family.name}
+      </p>
+    );
 
   return (
     <>
       <button
         onClick={() => setOpen(true)}
         className="flex h-9 max-w-full items-center gap-1.5 self-start rounded-full bg-white px-3.5 text-[13px] font-bold"
-        aria-label={`Familia: ${family.name}. Cambiar de familia`}
+        aria-label={`Círculo: ${family.name}. Cambiar de círculo`}
       >
+        <span className="font-semibold text-muted">De:</span>
         <span className="truncate">{family.name}</span>
         <span aria-hidden="true" className="text-muted">▾</span>
       </button>

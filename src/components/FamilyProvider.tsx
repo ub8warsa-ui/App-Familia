@@ -129,8 +129,9 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       switchFamily: (id) => {
         setActiveFamily(id);
         // Recarga completa a propósito: así toda la app cambia de familia limpia
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = "/";
+         
+        // En el inicio se va al círculo elegido; en otra pestaña (calendario, gastos…) se queda en ella
+        window.location.href = window.location.pathname === "/" ? "/hoy" : window.location.pathname;
       },
     });
   }, [router]);

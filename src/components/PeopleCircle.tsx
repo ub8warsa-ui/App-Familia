@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Card, ErrorText, Field, Input, Select, Sheet } from "./ui";
 import { setActiveFamily } from "@/lib/activeFamily";
-import { ageFrom } from "@/lib/dates";
+import { ageFrom, fmt, today } from "@/lib/dates";
 import { describe, inviteLink, loadNetwork, type Network, type Person, type Relation } from "@/lib/people";
 import { errorMessage, supabase } from "@/lib/supabase";
 
 type Circle = { id: string; name: string; kind: "kids" | "care" };
 
 /** Tu círculo: tú en el centro y alrededor tu gente. Se usa en el alta (/personas) y dentro de la app (/circulo) */
-export function PeopleCircle({ inApp = false, extra }: { inApp?: boolean; extra?: ReactNode }) {
+export function PeopleCircle({ inApp = false, extra, below, greeting }: { inApp?: boolean; extra?: ReactNode; below?: ReactNode; greeting?: boolean }) {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [net, setNet] = useState<Network | null>(null);
@@ -56,16 +56,22 @@ export function PeopleCircle({ inApp = false, extra }: { inApp?: boolean; extra?
     setActiveFamily(id);
     // Recarga completa a propósito: así toda la app cambia de círculo limpia
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/");
+    window.location.assign("/hoy");
   };
 
   return (
     <>
       <header className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-extrabold tracking-tight">Tu círculo</h1>
-          <p className="text-sm text-muted">Toca a una persona para ver lo suyo, o un «+» para añadir.</p>
+          {greeting && <p className="text-[13px] font-semibold text-muted first-letter:uppercase">{fmt(today(), { weekday: "long", day: "numeric", month: "long" })}</p>}
+          <h1 className="text-[26px] font-extrabold tracking-tight">{greeting ? `Hola, ${net.me.name}` : "Tu círculo"}</h1>
+          <p className="text-sm text-muted">Toca a una persona para ver lo suyo{greeting ? "" : ", o un «+» para añadir"}.</p>
         </div>
+        {inApp && (
+          <Link href="/ajustes" className="flex h-10 shrink-0 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">
+            Ajustes
+          </Link>
+        )}
         {!inApp && circles.length > 0 && (
           <Link href="/" className="flex h-10 shrink-0 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">
             Ir a la app
@@ -75,11 +81,12 @@ export function PeopleCircle({ inApp = false, extra }: { inApp?: boolean; extra?
 
       <CircleDiagram net={net} onOpen={setOpen} onAdd={setAdding} />
 
-      <Button onClick={() => setAdding("choose")}>+ Añadir una persona</Button>
+      {below}
 
-      <Helpers net={net} onOpen={setOpen} />
+      <Button variant={below ? "secondary" : "primary"} onClick={() => setAdding("choose")}>+ Añadir una persona</Button>
 
-      {circles.length > 0 && (
+
+      {circles.length > 0 && !below && (
         <Card className="flex flex-col">
           <h2 className="mb-1 text-base font-extrabold">Lo que organizáis</h2>
           {circles.map((c) => (
@@ -132,18 +139,23 @@ const GROUPS = {
   sibling: { color: "#2E8F63", soft: "#E6F4EC" },
   child: { color: "#2F6FDB", soft: "#E8F0FC" },
   grandchild: { color: "#1F8FA3", soft: "#E3F3F6" },
+  helper: { color: "#A8740A", soft: "#FBF1D9" },
 } as const;
 type Group = keyof typeof GROUPS;
-type Node = { key: string; person: Person; group: Group; x: number; y: number; r: number; sub: string; dashed?: boolean; from?: { x: number; y: number } };
+type Node = {
+  key: string; person: Person; group: Group; x: number; y: number; r: number; sub: string;
+  dashed?: boolean; from?: { x: number; y: number }; small?: boolean;
+};
 
 const C = 200;
-const R1 = 122;
-const R2 = 236;
+// Un óvalo (más alto que ancho) aprovecha mejor la pantalla del móvil
+const RX = 112;
+const RY = 138;
+const NODE = 34;
 const rad = (deg: number) => (deg * Math.PI) / 180;
-const at = (deg: number, r: number) => ({ x: C + r * Math.cos(rad(deg)), y: C + r * Math.sin(rad(deg)) });
-/** n ángulos alrededor de un centro, con una separación fija para que nunca se monten */
+const at = (deg: number, k = 1) => ({ x: C + RX * k * Math.cos(rad(deg)), y: C + RY * k * Math.sin(rad(deg)) });
 const spread = (n: number, center: number, step: number) => Array.from({ length: n }, (_, i) => center + step * (i - (n - 1) / 2));
-const short = (s: string) => (s.length > 11 ? `${s.slice(0, 10)}…` : s);
+const short = (s: string, n = 11) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Person) => void; onAdd: (k: AddKind) => void }) {
@@ -153,31 +165,66 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   const nodes: Node[] = [];
   const angleOf = new Map<string, number>();
 
-  // Arriba y abajo los vecinos están uno al lado del otro; a los lados, uno encima de otro (necesitan más hueco por el nombre)
   const place = (ids: string[], group: Group, center: number, step: number, sub: (p: Person) => string, dashed?: (id: string) => boolean) => {
     spread(ids.length, center, step).forEach((deg, i) => {
       const p = P(ids[i]);
       if (!p) return;
       angleOf.set(p.id, deg);
-      nodes.push({ key: `${group}-${p.id}`, person: p, group, r: 30, ...at(deg, R1), sub: sub(p), dashed: dashed?.(p.id) });
+      nodes.push({ key: `${group}-${p.id}`, person: p, group, r: NODE, ...at(deg), sub: sub(p), dashed: dashed?.(p.id) });
     });
   };
   const wordOf = (a: string, b: string) => net.relations.find((r) => r.kind === "parent" && r.a === a && r.b === b)?.word;
-  place(d.myParents, "parent", -90, 40, (p) => cap(wordOf(p.id, me.id) ?? "Padre/madre"));
   const partnerStatus = (id: string) => d.partners.find((x) => x.id === id)?.rel.status;
-  place(d.partners.map((x) => x.id), "partner", 180, 52, (p) => (partnerStatus(p.id) === "separated" ? "Expareja" : "Pareja"), (id) => partnerStatus(id) === "separated");
-  place(d.siblings, "sibling", 0, 52, () => "Hermano/a");
-  place(d.myChildren, "child", 90, 40, (p) => {
+  place(d.myParents, "parent", -90, 46, (p) => cap(wordOf(p.id, me.id) ?? "Padre/madre"));
+  place(d.partners.map((x) => x.id), "partner", 180, 50, (p) => (partnerStatus(p.id) === "separated" ? "Expareja" : "Pareja"), (id) => partnerStatus(id) === "separated");
+  place(d.siblings, "sibling", 0, 50, () => "Hermano/a");
+  place(d.myChildren, "child", 90, 46, (p) => {
     const age = ageFrom(p.birthdate);
     return age !== null ? `${age} años` : "Hijo/a";
   });
   for (const c of d.myChildren) {
     const parent = nodes.find((n) => n.person.id === c);
     const kids = d.childrenOf(c);
-    spread(kids.length, angleOf.get(c) ?? 90, 24).forEach((deg, i) => {
+    spread(kids.length, angleOf.get(c) ?? 90, 26).forEach((deg, i) => {
       const p = P(kids[i]);
-      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 25, ...at(deg, R2), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
+      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 27, ...at(deg, 1.75), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
     });
+  }
+
+  // Quien os ayuda: un círculo pequeño por fuera de la persona a la que ayuda, en un hueco libre
+  // (se comprueba contra los círculos y también contra los nombres que van debajo)
+  type Box = { x0: number; x1: number; y0: number; y1: number };
+  const boxOf = (x: number, y: number, r: number, small: boolean): Box => ({
+    x0: x - Math.max(r, small ? 40 : 54), x1: x + Math.max(r, small ? 40 : 54), y0: y - r - 4, y1: y + r + (small ? 30 : 38),
+  });
+  const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const taken = (): Box[] => [{ x0: C - 46, x1: C + 46, y0: C - 46, y1: C + 46 }, ...nodes.map((n) => boxOf(n.x, n.y, n.r, Boolean(n.small)))];
+  for (const rel of d.others) {
+    const p = P(rel.a);
+    if (!p) continue;
+    const host = nodes.find((n) => n.person.id === rel.b && !n.small) ?? { x: C, y: C, r: 40 };
+    const out = Math.atan2(host.y - C, host.x - C) * (180 / Math.PI);
+    const base = rel.b === me.id ? 45 : out;
+    const r = 20;
+    let spot = null as { x: number; y: number } | null;
+    const busy = taken();
+    search: for (const extra of [14, 40, 70]) {
+      for (const off of [0, 35, -35, 70, -70, 105, -105, 140, -140, 180]) {
+        const a = rad(base + off);
+        const dist = host.r + r + extra;
+        const x = host.x + dist * Math.cos(a);
+        const y = host.y + dist * Math.sin(a);
+        if (!busy.some((bx) => hit(bx, boxOf(x, y, r, true)))) {
+          spot = { x, y };
+          break search;
+        }
+      }
+    }
+    if (!spot) {
+      const a = rad(base);
+      spot = { x: host.x + (host.r + 90) * Math.cos(a), y: host.y + (host.r + 90) * Math.sin(a) };
+    }
+    nodes.push({ key: `h-${rel.id}`, person: p, group: "helper", r, ...spot, sub: rel.label ?? "Ayuda", from: { x: host.x, y: host.y }, small: true });
   }
 
   const empties: { kind: AddKind; deg: number; label: string }[] = [];
@@ -186,33 +233,43 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   if (!d.siblings.length) empties.push({ kind: "sibling", deg: 0, label: "Hermanos" });
   if (!d.myChildren.length) empties.push({ kind: "child", deg: 90, label: "Hijos" });
 
-  // El dibujo se ajusta a lo que hay (con nietos, más alto)
-  const ys = [...nodes.map((n) => n.y + n.r + 40), ...empties.map((e) => at(e.deg, R1).y + 60), C + 80];
-  const top = Math.min(...nodes.map((n) => n.y - n.r - 12), ...empties.map((e) => at(e.deg, R1).y - 36), C - 80);
-  const bottom = Math.max(...ys);
+  // El dibujo se ajusta a lo que hay
+  const boxes = [
+    ...nodes.map((n) => ({ x0: n.x - Math.max(n.r, 42), x1: n.x + Math.max(n.r, 42), y0: n.y - n.r - 6, y1: n.y + n.r + (n.small ? 30 : 38) })),
+    ...empties.map((e) => {
+      const p = at(e.deg);
+      return { x0: p.x - 40, x1: p.x + 40, y0: p.y - 30, y1: p.y + 52 };
+    }),
+    { x0: C - 50, x1: C + 50, y0: C - 50, y1: C + 50 },
+  ];
+  const x0 = Math.min(...boxes.map((b) => b.x0));
+  const x1 = Math.max(...boxes.map((b) => b.x1));
+  const y0 = Math.min(...boxes.map((b) => b.y0));
+  const y1 = Math.max(...boxes.map((b) => b.y1));
 
   return (
-    <div className="rounded-[24px] bg-white px-1 py-3">
-      <svg viewBox={`8 ${top} 384 ${bottom - top}`} className="w-full" role="group" aria-label="Tu círculo de personas">
+    <div className="rounded-[24px] bg-white px-1 py-2">
+      <svg viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} className="w-full" role="group" aria-label="Tu círculo de personas">
         {nodes.map((n) => (
-          <line key={`l-${n.key}`} x1={n.from?.x ?? C} y1={n.from?.y ?? C} x2={n.x} y2={n.y} stroke="#E4E7EC" strokeWidth="2" strokeDasharray={n.dashed ? "6 6" : undefined} />
+          <line key={`l-${n.key}`} x1={n.from?.x ?? C} y1={n.from?.y ?? C} x2={n.x} y2={n.y}
+            stroke={n.small ? "#EBD9AE" : "#E4E7EC"} strokeWidth={n.small ? 1.5 : 2} strokeDasharray={n.dashed ? "6 6" : n.small ? "3 3" : undefined} />
         ))}
 
         {empties.map((e) => {
-          const p = at(e.deg, R1);
+          const p = at(e.deg);
           return (
             <g key={e.kind} role="button" tabIndex={0} aria-label={`Añadir ${e.label.toLowerCase()}`} onClick={() => onAdd(e.kind)}
               onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && onAdd(e.kind)} className="cursor-pointer">
-              <circle cx={p.x} cy={p.y} r="24" fill="#F6F7F9" stroke="#D5D8DE" strokeWidth="1.5" strokeDasharray="4 4" />
-              <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize="22" fontWeight="600" fill="#9AA0AC">+</text>
-              <text x={p.x} y={p.y + 44} textAnchor="middle" fontSize="12.5" fontWeight="600" fill="#9AA0AC">{e.label}</text>
+              <circle cx={p.x} cy={p.y} r="27" fill="#F6F7F9" stroke="#D5D8DE" strokeWidth="1.5" strokeDasharray="4 4" />
+              <text x={p.x} y={p.y + 8} textAnchor="middle" fontSize="24" fontWeight="600" fill="#9AA0AC">+</text>
+              <text x={p.x} y={p.y + 47} textAnchor="middle" fontSize="13.5" fontWeight="600" fill="#9AA0AC">{e.label}</text>
             </g>
           );
         })}
 
-        <circle cx={C} cy={C} r="38" fill="#1B1F2A" />
-        <text x={C} y={C - 2} textAnchor="middle" fontSize="19" fontWeight="800" fill="#fff">{me.name.trim().charAt(0).toUpperCase()}</text>
-        <text x={C} y={C + 15} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#C9CDD6">TÚ</text>
+        <circle cx={C} cy={C} r="40" fill="#1B1F2A" />
+        <text x={C} y={C} textAnchor="middle" fontSize="21" fontWeight="800" fill="#fff">{me.name.trim().charAt(0).toUpperCase()}</text>
+        <text x={C} y={C + 17} textAnchor="middle" fontSize="11" fontWeight="700" fill="#C9CDD6">TÚ</text>
 
         {nodes.map((n) => {
           const g = GROUPS[n.group];
@@ -221,57 +278,31 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
               onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && onOpen(n.person)}
               aria-label={`${n.person.name}, ${n.sub}${n.person.user_id ? ", usa la app" : ""}${n.person.needs_care ? ", necesita cuidados" : ""}`}
               className="cursor-pointer">
-              <circle cx={n.x} cy={n.y} r={n.r} fill={g.soft} stroke={n.dashed ? "#C9CDD6" : "none"} strokeWidth="1.5" strokeDasharray={n.dashed ? "4 3" : undefined} />
-              <text x={n.x} y={n.y + n.r * 0.34} textAnchor="middle" fontSize={n.r * 0.9} fontWeight="800" fill={n.dashed ? "#8A90A0" : g.color}>
+              <circle cx={n.x} cy={n.y} r={n.r} fill={g.soft} stroke={n.dashed ? "#C9CDD6" : n.small ? "#fff" : "none"} strokeWidth={n.small ? 3 : 1.5} strokeDasharray={n.dashed ? "4 3" : undefined} />
+              <text x={n.x} y={n.y + n.r * 0.34} textAnchor="middle" fontSize={n.r * 0.92} fontWeight="800" fill={n.dashed ? "#8A90A0" : g.color}>
                 {n.person.name.trim().charAt(0).toUpperCase()}
               </text>
-              <text x={n.x} y={n.y + n.r + 18} textAnchor="middle" fontSize="15" fontWeight="700" fill="#1B1F2A">{short(n.person.name)}</text>
-              <text x={n.x} y={n.y + n.r + 34} textAnchor="middle" fontSize="12.5" fill="#8A90A0">{n.sub}</text>
-              {n.person.user_id && <circle cx={n.x + n.r * 0.74} cy={n.y + n.r * 0.74} r="5.5" fill="#2E9E6B" stroke="#fff" strokeWidth="2.5" />}
+              <text x={n.x} y={n.y + n.r + (n.small ? 14 : 18)} textAnchor="middle" fontSize={n.small ? 12.5 : 15.5} fontWeight="700" fill="#1B1F2A">
+                {short(n.person.name, n.small ? 10 : 11)}
+              </text>
+              <text x={n.x} y={n.y + n.r + (n.small ? 27 : 34)} textAnchor="middle" fontSize={n.small ? 11 : 12.5} fill="#8A90A0">{short(n.sub, 14)}</text>
+              {n.person.user_id && <circle cx={n.x + n.r * 0.74} cy={n.y + n.r * 0.74} r={n.small ? 4.5 : 6} fill="#2E9E6B" stroke="#fff" strokeWidth="2.5" />}
               {n.person.needs_care && (
                 <g>
-                  <circle cx={n.x + n.r * 0.74} cy={n.y - n.r * 0.74} r="8" fill="#fff" />
-                  <text x={n.x + n.r * 0.74} y={n.y - n.r * 0.74 + 4.5} textAnchor="middle" fontSize="12" fill="#C0392B">♥</text>
+                  <circle cx={n.x + n.r * 0.74} cy={n.y - n.r * 0.74} r="9" fill="#fff" />
+                  <text x={n.x + n.r * 0.74} y={n.y - n.r * 0.74 + 5} textAnchor="middle" fontSize="13" fill="#C0392B">♥</text>
                 </g>
               )}
             </g>
           );
         })}
       </svg>
-      <p className="flex justify-center gap-4 pt-1 text-[11px] font-semibold text-muted">
+      <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[11px] font-semibold text-muted">
         <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2E9E6B]" />Usa la app</span>
         <span className="flex items-center gap-1.5"><span className="text-[13px] text-[#C0392B]">♥</span>Necesita cuidados</span>
+        {d.others.length > 0 && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E8C36B]" />Os ayudan</span>}
       </p>
     </div>
-  );
-}
-
-/** Quien os ayuda (cuidadora, niñera, tía…): fuera del dibujo, para que quede limpio */
-function Helpers({ net, onOpen }: { net: Network; onOpen: (p: Person) => void }) {
-  const me = net.me!;
-  const d = describe(net);
-  if (d.others.length === 0) return null;
-  return (
-    <Card className="flex flex-col">
-      <h2 className="mb-1 text-base font-extrabold">Os ayudan</h2>
-      {d.others.map((r) => {
-        const p = net.people.get(r.a);
-        if (!p) return null;
-        const of = r.b === me.id ? "ti" : net.people.get(r.b)?.name ?? "";
-        return (
-          <button key={r.id} onClick={() => onOpen(p)} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2.5 text-left">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FBF1D9] text-[15px] font-extrabold text-[#A8740A]">
-              {p.name.trim().charAt(0).toUpperCase()}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-extrabold">{p.name}</span>
-              <span className="block text-xs text-muted">{r.label ?? "Ayuda"} de {of}</span>
-            </span>
-            {p.user_id ? <span className="text-xs font-bold text-pet-ink">✓ Usa la app</span> : <span className="text-xs font-bold text-mama">Invitar</span>}
-          </button>
-        );
-      })}
-    </Card>
   );
 }
 

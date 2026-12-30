@@ -1,5 +1,6 @@
 "use client";
 
+import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useFamily } from "@/components/FamilyProvider";
 import { Empty, PageHeader } from "@/components/ui";
@@ -116,6 +117,7 @@ export default function MensajesPage() {
   return (
     <>
       <PageHeader title="Mensajes" />
+      <FamilySwitcher always />
       <p className="-mt-2 text-xs text-muted">Solo sobre los niños. Los mensajes y las fotos quedan guardados y no se pueden editar ni borrar.</p>
 
       <div className={`flex flex-col gap-2 ${preview ? "pb-40" : "pb-20"}`}>

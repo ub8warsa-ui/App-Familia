@@ -1,5 +1,6 @@
 "use client";
 
+import { FamilySwitcher } from "@/components/FamilySwitcher";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useFamily } from "@/components/FamilyProvider";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
@@ -88,6 +89,7 @@ export default function GastosPage() {
           </button>
         }
       />
+      <FamilySwitcher always />
 
       {care && nets && (
         <section className="flex flex-col gap-2 rounded-[22px] bg-ink p-[18px] text-white">

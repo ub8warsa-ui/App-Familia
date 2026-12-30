@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useFamily } from "./FamilyProvider";
-import { FamilySwitcher } from "./FamilySwitcher";
+import { CircleHeader } from "./CircleHeader";
 import { ContactsCard } from "./ContactsCard";
 import { InviteCard } from "./InviteCard";
-import { OtherFamilies } from "./OtherFamilies";
 import { TaskList } from "./TaskList";
 import { Avatar, Button, Card, Empty } from "./ui";
 import { addDays, euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
@@ -32,7 +31,7 @@ const day = (d: Date) => fmt(d, { weekday: "long", day: "numeric", month: "long"
 
 /** Pantalla «Hoy» de un grupo de cuidado de un mayor */
 export function CareToday() {
-  const { family, me, members, children, userId, access, isParent, turn, nameOf, turnChanges } = useFamily();
+  const { family, members, children, userId, access, isParent, turn, nameOf, turnChanges } = useFamily();
   const [events, setEvents] = useState<Occurrence[] | null>(null);
   const [meds, setMeds] = useState<HealthRecord[]>([]);
   const [notes, setNotes] = useState<CareNote[]>([]);
@@ -83,16 +82,7 @@ export function CareToday() {
 
   return (
     <>
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-semibold text-muted first-letter:uppercase">{day(t)}</p>
-          <h1 className="text-[26px] font-extrabold tracking-tight">Hola, {me.display_name}</h1>
-        </div>
-        <Link href="/ajustes" className="flex h-10 shrink-0 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">
-          Ajustes
-        </Link>
-      </header>
-      <FamilySwitcher />
+      <CircleHeader />
 
       {/* De quién es el turno */}
       {now ? (
@@ -132,7 +122,6 @@ export function CareToday() {
         </p>
       )}
 
-      <OtherFamilies />
 
       {/* Lo que hay que hacer */}
       <Card className="flex flex-col gap-3">
