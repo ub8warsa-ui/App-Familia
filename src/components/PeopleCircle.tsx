@@ -148,12 +148,8 @@ type Node = {
 };
 
 const C = 200;
-// Un óvalo (más alto que ancho) aprovecha mejor la pantalla del móvil
-const RX = 112;
-const RY = 138;
 const NODE = 34;
 const rad = (deg: number) => (deg * Math.PI) / 180;
-const at = (deg: number, k = 1) => ({ x: C + RX * k * Math.cos(rad(deg)), y: C + RY * k * Math.sin(rad(deg)) });
 const spread = (n: number, center: number, step: number) => Array.from({ length: n }, (_, i) => center + step * (i - (n - 1) / 2));
 const short = (s: string, n = 11) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -165,29 +161,57 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   const nodes: Node[] = [];
   const angleOf = new Map<string, number>();
 
-  const place = (ids: string[], group: Group, center: number, step: number, sub: (p: Person) => string, dashed?: (id: string) => boolean) => {
-    spread(ids.length, center, step).forEach((deg, i) => {
-      const p = P(ids[i]);
-      if (!p) return;
-      angleOf.set(p.id, deg);
-      nodes.push({ key: `${group}-${p.id}`, person: p, group, r: NODE, ...at(deg), sub: sub(p), dashed: dashed?.(p.id) });
-    });
-  };
   const wordOf = (a: string, b: string) => net.relations.find((r) => r.kind === "parent" && r.a === a && r.b === b)?.word;
   const partnerStatus = (id: string) => d.partners.find((x) => x.id === id)?.rel.status;
-  place(d.myParents, "parent", -90, 46, (p) => cap(wordOf(p.id, me.id) ?? "Padre/madre"));
-  place(d.partners.map((x) => x.id), "partner", 180, 50, (p) => (partnerStatus(p.id) === "separated" ? "Expareja" : "Pareja"), (id) => partnerStatus(id) === "separated");
-  place(d.siblings, "sibling", 0, 50, () => "Hermano/a");
-  place(d.myChildren, "child", 90, 46, (p) => {
+  const childSub = (p: Person) => {
     const age = ageFrom(p.birthdate);
     return age !== null ? `${age} años` : "Hijo/a";
+  };
+
+  // Todos en un mismo anillo, a la misma distancia unos de otros, por grupos en el sentido del reloj:
+  // padres arriba, hermanos a la derecha, hijos abajo y parejas a la izquierda.
+  // Un grupo vacío deja un hueco con «+» para añadir.
+  type Slot = { group: Group; id?: string; empty?: { kind: AddKind; label: string } };
+  const slots: Slot[] = [];
+  const add = (ids: string[], group: Group, kind: AddKind, label: string) => {
+    if (ids.length) ids.forEach((id) => slots.push({ group, id }));
+    else slots.push({ group, empty: { kind, label } });
+  };
+  add(d.myParents, "parent", "parent", "Padres");
+  add(d.siblings, "sibling", "sibling", "Hermanos");
+  add(d.myChildren, "child", "child", "Hijos");
+  add(d.partners.map((x) => x.id), "partner", "partner", "Pareja");
+  const n = slots.length;
+  const step = 360 / n;
+  // Separación mínima entre vecinos (círculo + su nombre debajo): si no cabe, el anillo crece
+  // Con mucha gente el anillo crece; el texto crece con él para que se siga leyendo igual en el móvil
+  const k = Math.min(1.45, Math.max(1, (58 / Math.sin(Math.PI / n) / 118) ** 0.75));
+  const R = Math.max(118, (58 * k) / Math.sin(Math.PI / n));
+  const parentsCount = Math.max(1, d.myParents.length);
+  const start = -90 - ((parentsCount - 1) / 2) * step;
+  const ring = (deg: number, r = R) => ({ x: C + r * Math.cos(rad(deg)), y: C + r * Math.sin(rad(deg)) });
+  const empties: { kind: AddKind; x: number; y: number; label: string }[] = [];
+  slots.forEach((slot, i) => {
+    const deg = start + i * step;
+    const pos = ring(deg);
+    if (slot.empty) return empties.push({ ...slot.empty, ...pos });
+    const p = P(slot.id!);
+    if (!p) return;
+    angleOf.set(p.id, deg);
+    const sub =
+      slot.group === "parent" ? cap(wordOf(p.id, me.id) ?? "Padre/madre")
+      : slot.group === "partner" ? (partnerStatus(p.id) === "separated" ? "Expareja" : "Pareja")
+      : slot.group === "sibling" ? "Hermano/a"
+      : childSub(p);
+    nodes.push({ key: `${slot.group}-${p.id}`, person: p, group: slot.group, r: NODE * k, ...pos, sub, dashed: slot.group === "partner" && partnerStatus(p.id) === "separated" });
   });
+  // Nietos: por fuera, en la dirección de su padre o madre
   for (const c of d.myChildren) {
-    const parent = nodes.find((n) => n.person.id === c);
+    const parent = nodes.find((x) => x.person.id === c && x.group === "child");
     const kids = d.childrenOf(c);
-    spread(kids.length, angleOf.get(c) ?? 90, 26).forEach((deg, i) => {
+    spread(kids.length, angleOf.get(c) ?? 90, Math.min(24, step * 0.8)).forEach((deg, i) => {
       const p = P(kids[i]);
-      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 27, ...at(deg, 1.75), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
+      if (p && parent) nodes.push({ key: `gc-${p.id}`, person: p, group: "grandchild", r: 27 * k, ...ring(deg, R + 92 * k), sub: "Nieto/a", from: { x: parent.x, y: parent.y } });
     });
   }
 
@@ -195,17 +219,17 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   // (se comprueba contra los círculos y también contra los nombres que van debajo)
   type Box = { x0: number; x1: number; y0: number; y1: number };
   const boxOf = (x: number, y: number, r: number, small: boolean): Box => ({
-    x0: x - Math.max(r, small ? 40 : 54), x1: x + Math.max(r, small ? 40 : 54), y0: y - r - 4, y1: y + r + (small ? 30 : 38),
+    x0: x - Math.max(r, (small ? 40 : 54) * k), x1: x + Math.max(r, (small ? 40 : 54) * k), y0: y - r - 4, y1: y + r + (small ? 30 : 38) * k,
   });
   const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  const taken = (): Box[] => [{ x0: C - 46, x1: C + 46, y0: C - 46, y1: C + 46 }, ...nodes.map((n) => boxOf(n.x, n.y, n.r, Boolean(n.small)))];
+  const taken = (): Box[] => [{ x0: C - 46 * k, x1: C + 46 * k, y0: C - 46 * k, y1: C + 46 * k }, ...nodes.map((n) => boxOf(n.x, n.y, n.r, Boolean(n.small)))];
   for (const rel of d.others) {
     const p = P(rel.a);
     if (!p) continue;
     const host = nodes.find((n) => n.person.id === rel.b && !n.small) ?? { x: C, y: C, r: 40 };
     const out = Math.atan2(host.y - C, host.x - C) * (180 / Math.PI);
     const base = rel.b === me.id ? 45 : out;
-    const r = 20;
+    const r = 20 * k;
     let spot = null as { x: number; y: number } | null;
     const busy = taken();
     search: for (const extra of [14, 40, 70]) {
@@ -227,19 +251,10 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
     nodes.push({ key: `h-${rel.id}`, person: p, group: "helper", r, ...spot, sub: rel.label ?? "Ayuda", from: { x: host.x, y: host.y }, small: true });
   }
 
-  const empties: { kind: AddKind; deg: number; label: string }[] = [];
-  if (!d.myParents.length) empties.push({ kind: "parent", deg: -90, label: "Padres" });
-  if (!d.partners.length) empties.push({ kind: "partner", deg: 180, label: "Pareja" });
-  if (!d.siblings.length) empties.push({ kind: "sibling", deg: 0, label: "Hermanos" });
-  if (!d.myChildren.length) empties.push({ kind: "child", deg: 90, label: "Hijos" });
-
   // El dibujo se ajusta a lo que hay
   const boxes = [
-    ...nodes.map((n) => ({ x0: n.x - Math.max(n.r, 42), x1: n.x + Math.max(n.r, 42), y0: n.y - n.r - 6, y1: n.y + n.r + (n.small ? 30 : 38) })),
-    ...empties.map((e) => {
-      const p = at(e.deg);
-      return { x0: p.x - 40, x1: p.x + 40, y0: p.y - 30, y1: p.y + 52 };
-    }),
+    ...nodes.map((n) => ({ x0: n.x - Math.max(n.r, 42 * k), x1: n.x + Math.max(n.r, 42 * k), y0: n.y - n.r - 6, y1: n.y + n.r + (n.small ? 30 : 38) * k })),
+    ...empties.map((e) => ({ x0: e.x - 40, x1: e.x + 40, y0: e.y - 30, y1: e.y + 52 })),
     { x0: C - 50, x1: C + 50, y0: C - 50, y1: C + 50 },
   ];
   const x0 = Math.min(...boxes.map((b) => b.x0));
@@ -256,7 +271,7 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
         ))}
 
         {empties.map((e) => {
-          const p = at(e.deg);
+          const p = e;
           return (
             <g key={e.kind} role="button" tabIndex={0} aria-label={`Añadir ${e.label.toLowerCase()}`} onClick={() => onAdd(e.kind)}
               onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && onAdd(e.kind)} className="cursor-pointer">
@@ -267,9 +282,9 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
           );
         })}
 
-        <circle cx={C} cy={C} r="40" fill="#1B1F2A" />
-        <text x={C} y={C} textAnchor="middle" fontSize="21" fontWeight="800" fill="#fff">{me.name.trim().charAt(0).toUpperCase()}</text>
-        <text x={C} y={C + 17} textAnchor="middle" fontSize="11" fontWeight="700" fill="#C9CDD6">TÚ</text>
+        <circle cx={C} cy={C} r={40 * k} fill="#1B1F2A" />
+        <text x={C} y={C} textAnchor="middle" fontSize={21 * k} fontWeight="800" fill="#fff">{me.name.trim().charAt(0).toUpperCase()}</text>
+        <text x={C} y={C + 17 * k} textAnchor="middle" fontSize={11 * k} fontWeight="700" fill="#C9CDD6">TÚ</text>
 
         {nodes.map((n) => {
           const g = GROUPS[n.group];
@@ -282,10 +297,10 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
               <text x={n.x} y={n.y + n.r * 0.34} textAnchor="middle" fontSize={n.r * 0.92} fontWeight="800" fill={n.dashed ? "#8A90A0" : g.color}>
                 {n.person.name.trim().charAt(0).toUpperCase()}
               </text>
-              <text x={n.x} y={n.y + n.r + (n.small ? 14 : 18)} textAnchor="middle" fontSize={n.small ? 12.5 : 15.5} fontWeight="700" fill="#1B1F2A">
+              <text x={n.x} y={n.y + n.r + (n.small ? 14 : 18) * k} textAnchor="middle" fontSize={(n.small ? 12.5 : 15.5) * k} fontWeight="700" fill="#1B1F2A">
                 {short(n.person.name, n.small ? 10 : 11)}
               </text>
-              <text x={n.x} y={n.y + n.r + (n.small ? 27 : 34)} textAnchor="middle" fontSize={n.small ? 11 : 12.5} fill="#8A90A0">{short(n.sub, 14)}</text>
+              <text x={n.x} y={n.y + n.r + (n.small ? 27 : 34) * k} textAnchor="middle" fontSize={(n.small ? 11 : 12.5) * k} fill="#8A90A0">{short(n.sub, 14)}</text>
               {n.person.user_id && <circle cx={n.x + n.r * 0.74} cy={n.y + n.r * 0.74} r={n.small ? 4.5 : 6} fill="#2E9E6B" stroke="#fff" strokeWidth="2.5" />}
               {n.person.needs_care && (
                 <g>
