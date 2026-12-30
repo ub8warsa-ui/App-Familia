@@ -57,7 +57,7 @@ export default function BienvenidaPage() {
         <p className="text-sm font-bold">¿Te han invitado?</p>
         <p className="-mt-1 text-xs text-muted">Abre el enlace que te enviaron, o escribe aquí el código.</p>
         <div className="flex gap-2">
-          <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Ej. 4F7A2C9B" maxLength={8} className="tracking-[0.2em] uppercase" aria-label="Código de invitación" />
+          <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Ej. 4F7A2C9B" maxLength={8} className="tracking-[0.2em] uppercase" aria-label="Código de invitación" />
           <Button type="button" variant="secondary" disabled={code.length < 6} onClick={() => router.push(`/invitar?c=${code}`)}>Seguir</Button>
         </div>
       </div>

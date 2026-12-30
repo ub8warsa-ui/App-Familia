@@ -104,6 +104,8 @@ export function PeopleCircle({ inApp = false, extra, below, greeting }: { inApp?
         </Card>
       )}
 
+      <CodeEntry />
+
       {extra}
 
       {adding === "choose" && (
@@ -318,6 +320,30 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
         {d.others.length > 0 && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E8C36B]" />Os ayudan</span>}
       </p>
     </div>
+  );
+}
+
+/** Para quien ya tiene cuenta y le han invitado: escribir el código */
+function CodeEntry() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  if (!open)
+    return (
+      <button onClick={() => setOpen(true)} className="self-center py-2 text-[13px] font-bold text-mama">
+        Tengo un código de invitación
+      </button>
+    );
+  return (
+    <Card className="flex flex-col gap-2">
+      <p className="text-sm font-bold">¿Te han invitado?</p>
+      <p className="-mt-1 text-xs text-muted">Escribe el código que te han enviado (8 letras y números).</p>
+      <form onSubmit={(e) => { e.preventDefault(); router.push(`/invitar?c=${code.trim()}`); }} className="flex gap-2">
+        <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Ej. 4F7A2C9B"
+          maxLength={8} autoCapitalize="characters" autoComplete="off" className="tracking-[0.2em] uppercase" aria-label="Código de invitación" />
+        <Button type="submit" variant="secondary" disabled={code.trim().length < 6}>Seguir</Button>
+      </form>
+    </Card>
   );
 }
 
@@ -762,6 +788,7 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
   const [name, setName] = useState(person.name);
   const [birthdate, setBirthdate] = useState(person.birthdate ?? "");
   const [link, setLink] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -804,8 +831,9 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
     if (error) return setError(errorMessage(error));
     const url = inviteLink(data as string);
     setLink(url);
+    setCode(data as string);
     const relText = isMyChild ? `${person.name}` : partnerRel ? "nuestros hijos" : isMyParent ? "la familia" : "la familia";
-    const text = `${me.name} te ha añadido en App Familia para organizar ${relText}. Entra aquí, crea tu cuenta y confirma: ${url}`;
+    const text = `${me.name} te ha añadido en App Familia para organizar ${relText}. Entra aquí, crea tu cuenta y confirma: ${url}\n\nSi ya tienes cuenta, también puedes escribir este código en la app (Inicio › «Tengo un código»): ${data as string}`;
     try {
       if (navigator.share) await navigator.share({ text });
       else {
@@ -845,6 +873,9 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
             <p className="text-sm font-bold">¿{person.name} usa el móvil?</p>
             <p className="-mt-1 text-xs text-muted">Invítale: entrará ya colocado en su sitio y verá lo que le toca.</p>
             <Button onClick={invite} disabled={busy}>{copied ? "¡Enlace copiado!" : "Enviar invitación"}</Button>
+            {code && (
+              <p className="rounded-xl bg-bg py-2.5 text-center text-xl font-extrabold tracking-[0.3em]" aria-label={`Código ${code}`}>{code}</p>
+            )}
             {link && <p className="break-all text-xs text-muted">{link}</p>}
           </Card>
         )}
