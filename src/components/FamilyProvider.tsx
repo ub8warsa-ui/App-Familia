@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { getActiveFamily, setActiveFamily } from "@/lib/activeFamily";
+import { takePendingInvite } from "@/lib/people";
 import { guardianOn } from "@/lib/custody";
 import { turnOn, type Turn } from "@/lib/turns";
 import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet, TurnChange } from "@/lib/types";
@@ -64,6 +65,12 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       return;
     }
     const userId = session.user.id;
+    // Venía de abrir una invitación antes de iniciar sesión
+    const pending = takePendingInvite();
+    if (pending) {
+      router.replace(`/invitar?c=${pending}`);
+      return;
+    }
     const { data: mine, error: e1 } = await supabase
       .from("family_members")
       .select("family_id, role, created_at, families(name)")
@@ -71,7 +78,9 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       .order("created_at");
     if (e1) return setError(e1.message);
     if (!mine || mine.length === 0) {
-      router.replace("/bienvenida");
+      // Sin círculos todavía: a «Tus personas» (o al alta, si aún no ha dicho su nombre)
+      const { data: me } = await supabase.from("people").select("id").eq("user_id", userId).maybeSingle();
+      router.replace(me ? "/personas" : "/bienvenida");
       return;
     }
     const families = mine.map((m) => ({

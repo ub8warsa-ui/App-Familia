@@ -45,6 +45,8 @@ export default function AjustesPage() {
       care_rotation: turns.order,
       ...(turnsChanged ? { care_anchor: iso(turns.days && turns.days % 7 === 0 ? mondayOf(today()) : today()) } : {}),
     };
+    // Tu nombre es el mismo en todos tus círculos
+    if (myName.trim() && myName !== me.display_name) await supabase.rpc("ensure_me", { p_name: myName });
     const [a, b] = await Promise.all([
       isParent && care
         ? supabase.from("families").update(careUpdate).eq("id", family.id)

@@ -22,6 +22,8 @@ export type Family = {
   care_turn_days: number | null;
   /** Lunes en que empezó el primer turno */
   care_anchor: string | null;
+  /** Círculo automático (calculado a partir de las personas); vacío = familia antigua hecha a mano */
+  key: string | null;
 };
 
 export type CareNote = {
@@ -44,6 +46,8 @@ export type Member = {
   related_to: string | null;
   /** Cómo le llaman en la familia, si no es «mamá/papá» (ej. Mamá en una familia de dos mamás, Abuela tutora) */
   label: string | null;
+  /** Está por sus relaciones (padre, abuelo…), no añadido a mano */
+  auto: boolean;
 };
 
 export type TurnChange = {
@@ -97,6 +101,8 @@ export type Child = {
   tutor: string | null;
   school_phone: string | null;
   parent_side: "both" | Guardian;
+  /** La persona de verdad (con su nombre y relaciones) */
+  person_id: string | null;
   school_schedule: Record<string, { out?: string; pickup?: string }> | null;
 };
 

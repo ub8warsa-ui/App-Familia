@@ -27,6 +27,22 @@ export function InviteCard() {
     }
   }
 
+  // Círculos nuevos: se invita desde «Tus personas», donde se dice quién es cada uno
+  if (family.key)
+    return (
+      <Card className="flex flex-col gap-3 border-2 border-mama-soft">
+        <div>
+          <h2 className="text-base font-extrabold">{care ? "Invita a tus hermanos" : "Invita a los tuyos"}</h2>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {care
+              ? "Añádelos en «Tus personas» como hermanos y envíales la invitación: entrarán solos en los turnos."
+              : "Añade al otro progenitor, a los abuelos o a la niñera en «Tus personas» y envíales la invitación."}
+          </p>
+        </div>
+        <a href="/personas" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">Tus personas</a>
+      </Card>
+    );
+
   return (
     <Card className="flex flex-col gap-3 border-2 border-mama-soft">
       <div>

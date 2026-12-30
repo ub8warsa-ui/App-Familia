@@ -32,9 +32,14 @@ export default function FamiliaPage() {
       <PageHeader
         title={family.name}
         action={
-          <Link href="/ajustes" className="flex h-10 shrink-0 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">
-            Ajustes
-          </Link>
+          <div className="flex gap-2">
+            <Link href="/personas" className="flex h-10 shrink-0 items-center rounded-full bg-ink px-3.5 text-[13px] font-bold text-white">
+              Tus personas
+            </Link>
+            <Link href="/ajustes" className="flex h-10 shrink-0 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">
+              Ajustes
+            </Link>
+          </div>
         }
       />
 
@@ -44,7 +49,8 @@ export default function FamiliaPage() {
         <Card className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-extrabold">{care ? "A quién cuidáis" : "Hijos"}</h2>
-            {canSeeProfiles && <button onClick={() => setSheet("child")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>}
+            {canSeeProfiles && !family.key && <button onClick={() => setSheet("child")} className="py-2 text-[13px] font-bold text-mama">+ Añadir</button>}
+            {isParent && family.key && <Link href="/personas" className="py-2 text-[13px] font-bold text-mama">+ Añadir</Link>}
           </div>
           {children.length === 0 && <Empty>{care ? "Añade a la persona que cuidáis." : "Todavía no hay ningún hijo añadido."}</Empty>}
           {children.map((c, i) => {
@@ -173,7 +179,11 @@ function MemberSheet({ member, onClose }: { member: Member; onClose: () => void 
         )}
         <ErrorText>{error}</ErrorText>
         <Button onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>
-        <Button variant="danger" onClick={remove}>Quitar de la familia</Button>
+        {member.auto ? (
+          <p className="text-xs text-muted">Está aquí por su relación ({memberRole(member)}). Para quitarle, cambia esa relación en «Tus personas».</p>
+        ) : (
+          <Button variant="danger" onClick={remove}>Quitar de la familia</Button>
+        )}
       </div>
     </Sheet>
   );

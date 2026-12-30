@@ -47,7 +47,15 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const row = { ...Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null])), parent_side: care ? "both" : side };
+    const row: Record<string, string | null> = { ...Object.fromEntries(FIELDS.map((f) => [f.key, values[f.key].trim() || null])), parent_side: care ? "both" : side };
+    // Si es una persona del modelo nuevo, su nombre y fecha se guardan en la persona (salen igual en todos sus círculos)
+    if (item?.person_id && (row.name !== item.name || row.birthdate !== item.birthdate)) {
+      const { error } = await supabase.rpc("update_person", { p_person: item.person_id, p_name: row.name, p_birthdate: row.birthdate });
+      if (error) {
+        setBusy(false);
+        return setError(errorMessage(error));
+      }
+    }
     const { error } = item
       ? await supabase.from("children").update(row).eq("id", item.id)
       : await supabase.from("children").insert({ ...row, family_id: family.id });
@@ -59,7 +67,8 @@ export function ChildSheet({ item, onClose, onDeleted }: { item?: Child; onClose
 
   async function remove() {
     if (!item || !confirm(`¿Borrar a ${item.name}? Se perderán su ficha, vacunas, medicación y documentos.`)) return;
-    await supabase.from("children").delete().eq("id", item.id);
+    if (item.person_id) await supabase.rpc("delete_person", { p_person: item.person_id });
+    else await supabase.from("children").delete().eq("id", item.id);
     await reload();
     onDeleted?.();
     onClose();

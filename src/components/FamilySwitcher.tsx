@@ -49,16 +49,11 @@ export function FamilyList({ onClose }: { onClose: () => void }) {
           );
         })}
         <p className="mt-2 text-xs text-muted">
-          ¿Hijos de otra relación, varios nietos o cuidas de tus padres? Cada grupo tiene su propio calendario, gastos y personas.
+          Cada hijo con su otro progenitor, o cada mayor que cuidáis, tiene su propio círculo. Se crean solos al añadir a tus personas.
         </p>
-        <div className="grid grid-cols-2 gap-2">
-          <Link href="/bienvenida?modo=crear" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">
-            + Crear otra
-          </Link>
-          <Link href="/bienvenida?modo=unirme" className="flex h-11 items-center justify-center rounded-xl border border-[#D5D8DE] bg-white text-sm font-bold">
-            Unirme con código
-          </Link>
-        </div>
+        <Link href="/personas" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">
+          Tus personas
+        </Link>
       </div>
     </Sheet>
   );
