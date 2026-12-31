@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- fotos con enlaces temporales de Supabase */
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +9,7 @@ import { setActiveFamily } from "@/lib/activeFamily";
 import { ageFrom, fmt, today } from "@/lib/dates";
 import { describe, inviteLink, loadNetwork, type Network, type Person, type Relation } from "@/lib/people";
 import { errorMessage, supabase } from "@/lib/supabase";
+import { removePhoto, uploadPhoto, usePhoto } from "@/lib/photos";
 
 type Circle = { id: string; name: string; kind: "kids" | "care" };
 
@@ -297,6 +299,7 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
         <circle cx={C} cy={C} r={40 * k} fill="#1B1F2A" />
         <text x={C} y={C} textAnchor="middle" fontSize={21 * k} fontWeight="800" fill="#fff">{me.name.trim().charAt(0).toUpperCase()}</text>
         <text x={C} y={C + 17 * k} textAnchor="middle" fontSize={11 * k} fontWeight="700" fill="#C9CDD6">TÚ</text>
+        <SvgPhoto id="me" x={C} y={C} r={40 * k} path={me.photo} />
 
         {nodes.map((n) => {
           const g = GROUPS[n.group];
@@ -309,6 +312,7 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
               <text x={n.x} y={n.y + n.r * 0.34} textAnchor="middle" fontSize={n.r * 0.92} fontWeight="800" fill={n.dashed ? "#8A90A0" : g.color}>
                 {n.person.name.trim().charAt(0).toUpperCase()}
               </text>
+              <SvgPhoto id={n.key} x={n.x} y={n.y} r={n.r} path={n.person.photo} />
               <text x={n.x} y={n.y + n.r + (n.small ? 14 : 18) * k} textAnchor="middle" fontSize={(n.small ? 12.5 : 15.5) * k} fontWeight="700" fill="#1B1F2A">
                 {short(n.person.name, n.small ? 10 : 11)}
               </text>
@@ -412,12 +416,13 @@ const SOFT: Record<string, { bg: string; fg: string }> = {
 
 function Bubble({ p, tone, size, sub, onOpen, dashed, helpers }: { p: Person; tone: keyof typeof SOFT; size: number; sub: string; onOpen: (p: Person) => void; dashed?: boolean; helpers?: { rel: Relation; person: Person }[] }) {
   const c = SOFT[tone];
+  const photo = usePhoto(p.photo);
   return (
     <div className="flex w-[104px] flex-col items-center text-center">
       <button onClick={() => onOpen(p)} aria-label={`${p.name}, ${sub}`} className="flex flex-col items-center">
         <span className="relative flex items-center justify-center rounded-full font-extrabold"
           style={{ width: size, height: size, background: c.bg, color: c.fg, fontSize: size * 0.43, border: dashed ? "1.5px dashed #C9CDD6" : undefined }}>
-          {p.name.trim().charAt(0).toUpperCase()}
+          {photo ? <img src={photo} alt="" className="h-full w-full rounded-full object-cover" /> : p.name.trim().charAt(0).toUpperCase()}
           {p.needs_care && <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] text-[#C0392B]">♥</span>}
           {p.user_id && <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-[2.5px] border-white bg-[#2E9E6B]" />}
         </span>
@@ -624,11 +629,12 @@ function BranchesView({ net, onOpen }: { net: Network; onOpen: (p: Person) => vo
 }
 
 function SiblingPill({ p, onOpen, partner }: { p: Person; onOpen: (p: Person) => void; partner?: boolean }) {
+  const photo = usePhoto(p.photo);
   return (
     <button onClick={() => onOpen(p)} aria-label={`${p.name}, ${partner ? "pareja" : "hermano/a"}`}
       className={`inline-flex h-9 max-w-[124px] items-center gap-2 rounded-full pr-3 pl-1 text-[13px] font-bold ${partner ? "bg-[#FBEAF1] text-[#9C2F5C]" : "bg-[#E6F4EC] text-[#1F6B49]"}`}>
       <span className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-[13px] font-extrabold ${partner ? "text-[#C9447A]" : "text-[#2E8F63]"}`}>
-        {p.name.trim().charAt(0).toUpperCase()}
+        {photo ? <img src={photo} alt="" className="h-full w-full rounded-full object-cover" /> : p.name.trim().charAt(0).toUpperCase()}
         {p.user_id && <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#2E9E6B]" />}
       </span>
       <span className="truncate">{p.name}</span>
@@ -996,6 +1002,7 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
   return (
     <Sheet title={person.name} onClose={onClose}>
       <div className="flex flex-col gap-4">
+        {(canEdit || person.id === me.id) && <PhotoPicker person={person} onChanged={onChanged} />}
         {itsCircles.map((c) => (
           <div key={c.id} className="flex flex-col gap-2">
             <Button onClick={() => onCircle(c.id)}>{c.kind === "care" ? "Abrir su cuidado" : "Abrir su día y su semana"} ›</Button>
@@ -1087,5 +1094,55 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Foto dentro de un círculo del dibujo (si la persona tiene) */
+function SvgPhoto({ id, x, y, r, path }: { id: string; x: number; y: number; r: number; path?: string | null }) {
+  const url = usePhoto(path);
+  if (!url) return null;
+  const cid = `ph-${id.replace(/[^a-zA-Z0-9-]/g, "")}`;
+  return (
+    <>
+      <clipPath id={cid}><circle cx={x} cy={y} r={r} /></clipPath>
+      <image href={url} x={x - r} y={y - r} width={r * 2} height={r * 2} clipPath={`url(#${cid})`} preserveAspectRatio="xMidYMid slice" />
+    </>
+  );
+}
+
+/** Foto de perfil: verla, ponerla o quitarla */
+function PhotoPicker({ person, onChanged }: { person: Person; onChanged: () => void }) {
+  const url = usePhoto(person.photo);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function pick(file?: File) {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await uploadPhoto(person.id, file, person.photo);
+      onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex items-center gap-3.5">
+      <span className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-mama-soft text-3xl font-extrabold text-mama-ink">
+        {url ? <img src={url} alt={`Foto de ${person.name}`} className="h-full w-full object-cover" /> : person.name.trim().charAt(0).toUpperCase()}
+      </span>
+      <div className="flex flex-col items-start gap-1">
+        <label className="flex h-10 cursor-pointer items-center rounded-full bg-white px-4 text-[13px] font-bold">
+          {busy ? "Subiendo…" : url ? "Cambiar foto" : "📷 Poner foto"}
+          <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+        </label>
+        {url && !busy && (
+          <button onClick={async () => { await removePhoto(person.id, person.photo!); onChanged(); }} className="px-1 text-xs font-bold text-muted">Quitar foto</button>
+        )}
+        {error && <p className="text-xs font-bold text-alert-ink">{error}</p>}
+      </div>
+    </div>
   );
 }

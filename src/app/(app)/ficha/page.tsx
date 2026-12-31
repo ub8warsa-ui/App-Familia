@@ -9,7 +9,8 @@ import { DocSheet, HealthSheet, MedTimesSheet } from "@/components/HealthSheets"
 import { InfoGrid, RecordRow, SectionHead } from "@/components/ProfileParts";
 import { MeasurementsCard } from "@/components/MeasurementsCard";
 import { SchoolSheet } from "@/components/SchoolSheet";
-import { Avatar, Card, Empty } from "@/components/ui";
+import { PersonFace } from "@/components/PersonFace";
+import { Card, Empty } from "@/components/ui";
 import { addDays, ageFrom, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
@@ -94,12 +95,13 @@ function Ficha() {
       <div className="flex items-center justify-between">
         <Link href="/hoy" className="py-2 text-[13px] font-bold text-mama">‹ {care ? "Su cuidado" : "Su día"}</Link>
         <div className="flex gap-4">
+          <Link href={`/emergencia?id=${child.id}`} className="py-2 text-[13px] font-bold text-[#B3261E]">🆘 Emergencia</Link>
           <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
         </div>
       </div>
 
       <header className="flex items-center gap-4">
-        <Avatar name={child.name} tone="mama" size={64} />
+        <PersonFace personId={child.person_id} name={child.name} className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-mama-soft text-2xl font-extrabold text-mama-ink" />
         <div>
           <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{child.name}</h1>
           <p className="text-sm text-muted">

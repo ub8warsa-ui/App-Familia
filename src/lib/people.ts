@@ -10,6 +10,8 @@ export type Person = {
   needs_care: boolean;
   is_child: boolean;
   created_by: string;
+  /** Ruta de su foto de perfil (almacén «fotos») */
+  photo?: string | null;
 };
 
 export type Relation = {

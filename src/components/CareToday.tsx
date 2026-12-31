@@ -9,6 +9,7 @@ import { InviteCard } from "./InviteCard";
 import { TaskList } from "./TaskList";
 import { Button, Card, Empty } from "./ui";
 import { MedsToday } from "./MedsToday";
+import { PersonFace } from "./PersonFace";
 import { addDays, ageFrom, euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { WEEKDAYS, fetchOccurrences, returnLabel } from "@/lib/occurrences";
@@ -103,7 +104,7 @@ export function CareToday() {
       <section className="flex flex-col gap-3.5 rounded-[26px] bg-gradient-to-br from-[#6750B4] to-[#8B74D6] p-[18px] text-white">
         <div className="flex items-center gap-3.5">
           <span className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-[28px] font-extrabold text-[#6750B4]">
-            {(children[0]?.name ?? "?").trim().charAt(0).toUpperCase()}
+            <PersonFace personId={children[0]?.person_id} name={children[0]?.name ?? "?"} className="flex h-16 w-16 items-center justify-center rounded-full" />
             <span className="absolute -top-0.5 -right-0.5 flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white text-[13px] text-[#C0392B]" aria-hidden="true">♥</span>
           </span>
           <div className="min-w-0">
@@ -112,9 +113,12 @@ export function CareToday() {
           </div>
         </div>
         {children[0] && (
-          <Link href={`/ficha?id=${children[0].id}`} className="-mt-1 flex h-9 w-max items-center rounded-full bg-white px-3.5 text-[13px] font-extrabold text-ink">
-            {selfCare ? "Tu ficha" : "Su ficha"}: salud, medicación, notas ›
-          </Link>
+          <div className="-mt-1 flex gap-2">
+            <Link href={`/ficha?id=${children[0].id}`} className="flex h-9 items-center rounded-full bg-white px-3.5 text-[13px] font-extrabold text-ink">
+              {selfCare ? "Tu ficha" : "Su ficha"}: salud, medicación, notas ›
+            </Link>
+            <Link href={`/emergencia?id=${children[0].id}`} aria-label="Ficha de emergencia" className="flex h-9 items-center rounded-full bg-[#B3261E] px-3.5 text-[13px] font-extrabold text-white">🆘</Link>
+          </div>
         )}
         <div className="rounded-2xl bg-white/15 px-3.5 py-3">
           {now ? (

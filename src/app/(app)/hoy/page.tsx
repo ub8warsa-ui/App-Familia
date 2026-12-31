@@ -10,6 +10,7 @@ import { TaskList } from "@/components/TaskList";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { nextHandover } from "@/lib/custody";
 import { MedsToday } from "@/components/MedsToday";
+import { PersonFace } from "@/components/PersonFace";
 import { addDays, ageFrom, fmt, fromIso, iso, mondayOf, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { supabase } from "@/lib/supabase";
@@ -117,10 +118,9 @@ function KidsToday() {
       <section className={`flex flex-col gap-3.5 rounded-[26px] bg-gradient-to-br p-[18px] text-white ${g ? heroTone : "from-mama to-[#5B8DEF]"}`}>
         <div className="flex items-center gap-3.5">
           <div className="flex">
-            {(children.length ? children.slice(0, 3) : [{ id: "x", name: "?" }]).map((c, i) => (
-              <span key={c.id} className={`flex h-16 w-16 items-center justify-center rounded-full bg-white text-[28px] font-extrabold text-ink ring-4 ring-white/30 ${i > 0 ? "-ml-5" : ""}`}>
-                {c.name.trim().charAt(0).toUpperCase()}
-              </span>
+            {(children.length ? children.slice(0, 3) : [{ id: "x", name: "?", person_id: null }]).map((c, i) => (
+              <PersonFace key={c.id} personId={c.person_id} name={c.name}
+                className={`flex h-16 w-16 items-center justify-center rounded-full bg-white text-[28px] font-extrabold text-ink ring-4 ring-white/30 ${i > 0 ? "-ml-5" : ""}`} />
             ))}
           </div>
           <div className="min-w-0">
@@ -135,6 +135,9 @@ function KidsToday() {
                 {children.length > 1 ? `Ficha de ${c.name}` : "Su ficha: salud, cole, medicación"} ›
               </Link>
             ))}
+            {children.length === 1 && (
+              <Link href={`/emergencia?id=${children[0].id}`} className="flex h-9 items-center rounded-full bg-[#B3261E] px-3.5 text-[13px] font-extrabold text-white">🆘</Link>
+            )}
           </div>
         )}
         {g && (
