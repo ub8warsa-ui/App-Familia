@@ -43,7 +43,7 @@ const CORS = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-type Pref = "messages" | "expenses" | "changes" | "calendar" | "reminders" | "meds";
+type Pref = "messages" | "expenses" | "changes" | "calendar" | "reminders" | "meds" | "soon";
 type Member = { user_id: string; display_name: string; role: string; access: string; notify_prefs: Record<string, boolean> | null };
 type Payload = { title: string; body: string; url: string; tag?: string };
 
@@ -282,6 +282,75 @@ const toMin = (t: string) => {
   return h * 60 + (m || 0);
 };
 
+/** Quien le tiene hoy (turno o custodia) y los cuidadores; si no se sabe, todos los de casa */
+// deno-lint-ignore no-explicit-any
+async function whoHasThemToday(f: any, members: Member[], today: string): Promise<Member[]> {
+  let holder: Member | null = null;
+  if (f.kind === "care") {
+    const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+    holder = turnOn(f, await carersOf(f, members), today, tch ?? []);
+    // Si le toca a alguien sin app, avisa a todos los que cuidan
+    if (holder && (holder as { noApp?: boolean }).noApp) holder = null;
+  } else {
+    const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");
+    const g = guardianOn(f, changes ?? [], today);
+    holder = g ? members.find((m) => m.role === g && m.access === "full") ?? null : null;
+  }
+  const carers = members.filter((m) => m.access === "care");
+  return holder ? [holder, ...carers.filter((c) => c.user_id !== holder!.user_id)] : members.filter((m) => m.access === "full" || m.access === "care");
+}
+
+/** Lo que hay un día (con lo que se repite, el horario de cada día y los cambios de ese día) */
+// deno-lint-ignore no-explicit-any
+function eventsOn(all: any[], day: string) {
+  const wd = ((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7) + 1; // 1 = lunes … 7 = domingo
+  return all
+    .filter((e) =>
+      e.repeat_weekdays?.length
+        ? e.date <= day && (!e.repeat_until || e.repeat_until >= day) && e.repeat_weekdays.includes(wd) && !e.exceptions?.[day]?.cancel
+        : e.date === day,
+    )
+    .map((e) => {
+      const ex = e.exceptions?.[day] ?? {};
+      const slot = e.repeat_times?.[String(wd)] ?? {};
+      return {
+        ...e,
+        time: ex.time ?? slot.time ?? e.time,
+        location: ex.location ?? e.location,
+        assigned_to: ex.lleva ?? slot.lleva ?? e.assigned_to,
+        pickup_by: ex.recoge ?? slot.recoge ?? e.pickup_by,
+      };
+    })
+    .sort((x, y) => (x.time ?? "").localeCompare(y.time ?? ""));
+}
+
+// ---------- Media hora antes de cada actividad ----------
+async function soon(nowMin: number) {
+  const today = todayMadrid();
+  // Las que empiezan entre 30 y 44 minutos desde este cuarto de hora
+  const from = Math.floor(nowMin / 15) * 15 + 30;
+  if (from >= 24 * 60) return 0;
+  const { data: all } = await db
+    .from("events")
+    .select("id, family_id, title, time, child_id, date, repeat_weekdays, repeat_until, repeat_times, exceptions, location, assigned_to, pickup_by");
+  const due = eventsOn(all ?? [], today).filter((e) => e.time && toMin(e.time) >= from && toMin(e.time) < from + 15);
+  let sent = 0;
+  for (const e of due) {
+    const { data: f } = await db.from("families").select("*").eq("id", e.family_id).single();
+    if (!f) continue;
+    const members = await membersOf(e.family_id);
+    const { data: c } = e.child_id ? await db.from("children").select("name").eq("id", e.child_id).single() : { data: null };
+    const recipients = await whoHasThemToday(f, members, today);
+    sent += await sendTo(e.family_id, recipients, "soon", {
+      title: `⏰ ${e.time} · ${e.title}${c?.name ? ` (${c.name})` : ""}`,
+      body: [e.location && `📍 ${e.location}`, e.assigned_to && `Lleva ${e.assigned_to}`, e.pickup_by && `recoge ${e.pickup_by}`].filter(Boolean).join(" · ") || "Empieza en media hora",
+      url: "/hoy",
+      tag: `soon-${e.id}-${today}`,
+    });
+  }
+  return sent;
+}
+
 async function meds(nowMin = minutesMadrid()) {
   const today = todayMadrid();
   // Ventana de este cuarto de hora: de :00 a :14, de :15 a :29…
@@ -302,20 +371,7 @@ async function meds(nowMin = minutesMadrid()) {
     const { data: f } = await db.from("families").select("*").eq("id", r.family_id).single();
     if (!f) continue;
     const members = await membersOf(r.family_id);
-    // Avisa a quien le tiene hoy (turno o custodia) y a los cuidadores; si no se sabe, a todos los de casa
-    let holder: Member | null = null;
-    if (f.kind === "care") {
-      const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
-      holder = turnOn(f, await carersOf(f, members), today, tch ?? []);
-      // Si le toca a alguien sin app, avisa a todos los que cuidan
-      if (holder && (holder as { noApp?: boolean }).noApp) holder = null;
-    } else {
-      const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");
-      const g = guardianOn(f, changes ?? [], today);
-      holder = g ? members.find((m) => m.role === g && m.access === "full") ?? null : null;
-    }
-    const carers = members.filter((m) => m.access === "care");
-    const recipients = holder ? [holder, ...carers] : members.filter((m) => m.access === "full" || m.access === "care");
+    const recipients = await whoHasThemToday(f, members, today);
     let who = "";
     if (r.child_id) {
       const { data: c } = await db.from("children").select("name").eq("id", r.child_id).single();
@@ -332,6 +388,7 @@ async function meds(nowMin = minutesMadrid()) {
       tag: `med-${r.id}-${time}`,
     });
   }
+  sent += await soon(nowMin);
   return json({ sent, due: due.length, window: `${String(Math.floor(from / 60)).padStart(2, "0")}:${String(from % 60).padStart(2, "0")}` });
 }
 
@@ -390,18 +447,20 @@ async function daily() {
     // (incluye las que se repiten cada semana, como las extraescolares)
     const { data: allEvents } = await db
       .from("events")
-      .select("title, time, child_id, date, repeat_weekdays, repeat_until, repeat_times, exceptions, location")
+      .select("title, time, child_id, date, repeat_weekdays, repeat_until, repeat_times, exceptions, location, assigned_to, pickup_by")
       .eq("family_id", f.id);
-    const wd = ((new Date(`${tomorrow}T12:00:00Z`).getUTCDay() + 6) % 7) + 1; // 1 = lunes … 7 = domingo
-    const events = (allEvents ?? [])
-      .filter((e) =>
-        e.repeat_weekdays?.length
-          ? e.date <= tomorrow && (!e.repeat_until || e.repeat_until >= tomorrow) && e.repeat_weekdays.includes(wd) && !e.exceptions?.[tomorrow]?.cancel
-          : e.date === tomorrow,
-      )
-      // Horario propio de ese día de la semana, o el cambio de ese día concreto
-      .map((e) => ({ ...e, time: e.exceptions?.[tomorrow]?.time ?? e.repeat_times?.[String(wd)]?.time ?? e.time }))
-      .sort((x, y) => (x.time ?? "").localeCompare(y.time ?? ""));
+    const events = eventsOn(allEvents ?? [], tomorrow);
+
+    // Deberes para mañana sin hacer
+    const { data: hw } = await db.from("tasks").select("title").eq("family_id", f.id).eq("kind", "homework").eq("done", false).eq("due_date", tomorrow);
+    if (hw?.length) {
+      sent += await sendTo(f.id, members.filter((m) => m.access === "full" || m.access === "care"), "reminders", {
+        title: `📚 Deberes para mañana`,
+        body: hw.map((h) => h.title).slice(0, 5).join(" · "),
+        url: "/hoy",
+        tag: `hw-${f.id}-${tomorrow}`,
+      });
+    }
     if (events.length > 0) {
       const { data: kids } = await db.from("children").select("id, name").eq("family_id", f.id);
       const kid = (id: string | null) => kids?.find((k) => k.id === id)?.name;

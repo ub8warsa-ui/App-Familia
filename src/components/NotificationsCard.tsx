@@ -7,7 +7,8 @@ import { useFamily } from "./FamilyProvider";
 import { Button, Card, ErrorText } from "./ui";
 
 const PREFS: { key: string; label: string; help: string; onlyFull?: boolean; onlyCare?: boolean }[] = [
-  { key: "reminders", label: "Recordatorios de mañana", help: "Cambio de casa, cosas para llevar y citas (cada tarde)." },
+  { key: "reminders", label: "Recordatorios de mañana", help: "Cambio de casa, cosas para llevar, citas y deberes (cada tarde)." },
+  { key: "soon", label: "Media hora antes", help: "Antes de cada actividad: dónde es y quién lleva y recoge." },
   { key: "calendar", label: "Novedades del calendario", help: "Cuando alguien apunta algo nuevo." },
   { key: "meds", label: "Tomas de medicación", help: "A la hora de cada toma, si le tienes tú ese día.", onlyCare: true },
   { key: "messages", label: "Mensajes", help: "Cada mensaje nuevo.", onlyFull: true },

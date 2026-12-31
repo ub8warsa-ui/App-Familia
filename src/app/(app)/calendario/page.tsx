@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { useFamily } from "@/components/FamilyProvider";
 import { TurnChanges } from "@/components/TurnChanges";
 import { EventSheet, OccurrenceSheet } from "@/components/EventSheet";
+import { CalendarSyncCard } from "@/components/CalendarSyncCard";
 import { ImportSheet } from "@/components/ImportSheet";
 import { Button, Card, Empty, ErrorText, Field, Input, PageHeader, PlusIcon, Select, Sheet } from "@/components/ui";
 import { otherOf } from "@/lib/custody";
@@ -242,6 +243,8 @@ export default function CalendarioPage() {
           <span className="text-muted" aria-hidden="true">›</span>
         </button>
       )}
+
+      <CalendarSyncCard />
 
       {care && <TurnChanges defaultDate={selected} />}
 
