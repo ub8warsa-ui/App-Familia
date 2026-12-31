@@ -1004,6 +1004,10 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
               </Link>
             )}
             <Button variant={c.kind === "kids" ? "secondary" : "primary"} onClick={() => onCircle(c.id)}>{c.kind === "care" ? "Abrir su cuidado" : "Abrir su círculo"} ›</Button>
+            <button onClick={() => { setActiveFamily(c.id); window.location.assign(`/ficha?id=${c.childId}`); }}
+              className="flex h-12 items-center justify-center rounded-xl bg-white text-[15px] font-bold">
+              Ver su ficha: salud{c.kind === "care" ? ", medicación" : ", cole"}… ›
+            </button>
           </div>
         ))}
         {canEdit && (

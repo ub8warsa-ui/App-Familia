@@ -111,6 +111,11 @@ export function CareToday() {
             {age !== null && <p className="text-[13px] font-semibold opacity-85">{age} años</p>}
           </div>
         </div>
+        {children[0] && (
+          <Link href={`/ficha?id=${children[0].id}`} className="-mt-1 flex h-9 w-max items-center rounded-full bg-white px-3.5 text-[13px] font-extrabold text-ink">
+            {selfCare ? "Tu ficha" : "Su ficha"}: salud, medicación, notas ›
+          </Link>
+        )}
         <div className="rounded-2xl bg-white/15 px-3.5 py-3">
           {now ? (
             <>

@@ -128,6 +128,15 @@ function KidsToday() {
             {age !== null && <p className="text-[13px] font-semibold opacity-85">{age} años</p>}
           </div>
         </div>
+        {children.length > 0 && (
+          <div className="-mt-1 flex flex-wrap gap-2">
+            {children.map((c) => (
+              <Link key={c.id} href={`/ficha?id=${c.id}`} className="flex h-9 items-center rounded-full bg-white px-3.5 text-[13px] font-extrabold text-ink">
+                {children.length > 1 ? `Ficha de ${c.name}` : "Su ficha: salud, cole, medicación"} ›
+              </Link>
+            ))}
+          </div>
+        )}
         {g && (
           <div className="rounded-2xl bg-white/15 px-3.5 py-3">
             <p className="text-xs font-bold tracking-wide uppercase opacity-85">Hoy {children.length > 1 ? "están" : "está"} con</p>
