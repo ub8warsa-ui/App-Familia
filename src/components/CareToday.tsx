@@ -7,8 +7,9 @@ import { CircleHeader } from "./CircleHeader";
 import { ContactsCard } from "./ContactsCard";
 import { InviteCard } from "./InviteCard";
 import { TaskList } from "./TaskList";
-import { Avatar, Button, Card, Empty } from "./ui";
-import { addDays, euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
+import { Button, Card, Empty } from "./ui";
+import { MedsToday } from "./MedsToday";
+import { addDays, ageFrom, euro, fmt, fromIso, iso, relativeDay, today } from "@/lib/dates";
 import { categoryOf } from "@/lib/events";
 import { WEEKDAYS, fetchOccurrences, returnLabel } from "@/lib/occurrences";
 import { errorMessage, supabase } from "@/lib/supabase";
@@ -27,12 +28,14 @@ const listDays = (ns: number[]) => {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names.at(-1)}` : names[0];
 };
 
-const day = (d: Date) => fmt(d, { weekday: "long", day: "numeric", month: "long" });
+const TURN_COLORS = ["#6750B4", "#2E9E6B", "#E0A33B", "#2F6FDB", "#D9692A", "#C0392B"];
 
 /** Pantalla «Hoy» de un grupo de cuidado de un mayor */
 export function CareToday() {
-  const { family, children, userId, access, isParent, turn, nameOf, turnChanges , carers } = useFamily();
+  const { family, children, userId, access, isParent, turn, nameOf, turnChanges, carers, selfCare } = useFamily();
   const [events, setEvents] = useState<Occurrence[] | null>(null);
+  const [medical, setMedical] = useState<Occurrence[] | null>(null);
+  const others = (events ?? []).filter((e) => e.category !== "medico" && e.category !== "dentista");
   const [meds, setMeds] = useState<HealthRecord[]>([]);
   const [notes, setNotes] = useState<CareNote[]>([]);
   const [pending, setPending] = useState<Expense[]>([]);
@@ -45,6 +48,13 @@ export function CareToday() {
   const mine = now?.member.user_id === userId ? null : myNextTurn(family, carers, userId, t, turnChanges);
   const pendingTurns = isParent ? turnChanges.filter((c) => c.status === "pending" && c.requested_by !== userId) : [];
   const people = rotation(family, carers);
+  const age = children.length === 1 ? ageFrom(children[0].birthdate) : null;
+  // Los próximos 4 turnos
+  const upcoming: NonNullable<ReturnType<typeof turn>>[] = [];
+  for (let u = now, i = 0; u && i < 4; i++) {
+    upcoming.push(u);
+    u = turn(addDays(u.end, 1));
+  }
   const person = children.length === 0 ? "la persona cuidada" : children.map((c) => c.name).join(" y ");
   const canNotes = access === "full" || access === "care";
   const nameOfUser = (uid: string) => (uid === userId ? "Tú" : carers.find((m) => m.user_id === uid)?.display_name ?? "Alguien");
@@ -66,6 +76,10 @@ export function CareToday() {
       const seen = new Set<string>();
       setEvents(l.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true))).slice(0, 6));
     });
+    Promise.all([
+      fetchOccurrences(fid, todayKey, iso(addDays(fromIso(todayKey), 60)), { category: "medico" }),
+      fetchOccurrences(fid, todayKey, iso(addDays(fromIso(todayKey), 60)), { category: "dentista" }),
+    ]).then(([a, b]) => setMedical([...a, ...b].sort((x, y) => (x.on + (x.time ?? "")).localeCompare(y.on + (y.time ?? ""))).slice(0, 4)));
     if (canNotes) {
       supabase
         .from("health_records").select("*").eq("family_id", fid).eq("kind", "medicacion")
@@ -82,37 +96,55 @@ export function CareToday() {
 
   return (
     <>
-      <CircleHeader />
 
-      {/* De quién es el turno */}
-      {now ? (
-        <section className="flex flex-col gap-3 rounded-[22px] bg-[#6B4FB8] p-[18px] text-white">
-          <h2 className="text-xs font-bold tracking-wider uppercase opacity-90">
-            {family.care_turn_days === 1 ? "Hoy" : "Este turno"} cuida de {person}
-          </h2>
-          <div className="flex items-center gap-3">
-            <div className="rounded-full ring-2 ring-white">
-              <Avatar name={now.member.display_name} tone="purple" size={48} />
-            </div>
-            <div>
-              <p className="text-xl leading-tight font-extrabold">{now.member.user_id === userId ? "Te toca a ti" : now.member.display_name}</p>
-              {(family.care_turn_days !== 1 || now.change) && (
-                <p className="text-[13px] opacity-90">
-                  {now.change ? "Cambio de turno · " : ""}Hasta el {day(now.end)}
-                </p>
-              )}
-            </div>
+      <CircleHeader compact />
+
+      {/* Quién es y de quién es el turno */}
+      <section className="flex flex-col gap-3.5 rounded-[26px] bg-gradient-to-br from-[#6750B4] to-[#8B74D6] p-[18px] text-white">
+        <div className="flex items-center gap-3.5">
+          <span className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-[28px] font-extrabold text-[#6750B4]">
+            {(children[0]?.name ?? "?").trim().charAt(0).toUpperCase()}
+            <span className="absolute -top-0.5 -right-0.5 flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white text-[13px] text-[#C0392B]" aria-hidden="true">♥</span>
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-[25px] leading-tight font-extrabold tracking-tight">{selfCare ? "Tu cuidado" : person}</h1>
+            {age !== null && <p className="text-[13px] font-semibold opacity-85">{age} años</p>}
           </div>
-          {next && (
-            <p className="rounded-[14px] bg-white/15 px-3 py-2.5 text-[13px] font-semibold">
-              → {relativeDay(next.start)}: {next.member.user_id === userId ? "te toca a ti" : `le toca a ${next.member.display_name}`}
-            </p>
+        </div>
+        <div className="rounded-2xl bg-white/15 px-3.5 py-3">
+          {now ? (
+            <>
+              <p className="text-xs font-bold tracking-wide uppercase opacity-85">{family.care_turn_days === 1 ? "Hoy" : "Este turno"} {selfCare ? "te cuida" : "le cuida"}</p>
+              <p className="text-[19px] font-extrabold">
+                {now.member.user_id === userId ? "Tú" : now.member.display_name}
+                {family.care_turn_days !== 1 || now.change ? <span className="text-[15px] font-bold opacity-90"> · hasta el {fmt(now.end, { weekday: "long", day: "numeric" })}</span> : null}
+              </p>
+              {next && <p className="mt-0.5 text-[13px] font-semibold opacity-90">Después: {next.member.user_id === userId ? "tú" : next.member.display_name}{next.member.noApp ? " (sin app)" : ""}</p>}
+            </>
+          ) : (
+            <p className="text-sm font-semibold">Sin turnos fijos: apuntad en el calendario quién va cada día o a cada cita.</p>
           )}
-        </section>
-      ) : (
-        <Card className="flex flex-col gap-1">
-          <h2 className="text-base font-extrabold">Cuidado de {person}</h2>
-          <p className="text-sm text-muted">Sin turnos fijos. Apuntad en el calendario quién va cada día o a cada cita.</p>
+        </div>
+      </section>
+
+      {/* Próximos turnos en una barra */}
+      {upcoming.length > 1 && (
+        <Card className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold">Turnos</h2>
+            <Link href="/calendario" className="py-1 text-[13px] font-bold text-mama">Pedir un cambio</Link>
+          </div>
+          <div className="flex gap-1.5">
+            {upcoming.map((u, i) => (
+              <div key={i} className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="h-2 rounded-full" style={{ background: TURN_COLORS[people.findIndex((p) => p.user_id === u.member.user_id) % TURN_COLORS.length] ?? "#8A90A0", opacity: i === 0 ? 1 : 0.85 }} />
+                <span className="truncate text-[11.5px] leading-tight font-extrabold">{u.member.user_id === userId ? "Tú" : u.member.display_name}</span>
+                <span className="text-[11px] leading-tight font-semibold text-muted">
+                  {u.start.getTime() === u.end.getTime() ? fmt(u.start, { day: "numeric", month: "short" }) : `${fmt(u.start, { day: "numeric" })}–${fmt(u.end, { day: "numeric", month: "short" })}`}
+                </span>
+              </div>
+            ))}
+          </div>
         </Card>
       )}
       {mine && mine.start > t && next?.member.user_id !== userId && (
@@ -123,18 +155,41 @@ export function CareToday() {
       )}
 
 
-      {/* Lo que hay que hacer */}
+      {/* Citas médicas */}
       <Card className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold">Citas y recados</h2>
+          <h2 className="text-base font-extrabold">🩺 Citas médicas</h2>
           <Link href="/calendario" className="py-2 text-[13px] font-bold text-mama">+ Apuntar</Link>
         </div>
-        {events === null ? (
+        {medical === null ? (
           <Empty>Cargando…</Empty>
-        ) : events.length === 0 ? (
-          <Empty>Nada en las próximas dos semanas. Apunta médicos, análisis o recados en el calendario.</Empty>
+        ) : medical.length === 0 ? (
+          <Empty>No hay citas médicas en los próximos dos meses.</Empty>
         ) : (
-          events.map((e) => (
+          medical.map((e, i) => (
+            <div key={e.id + e.on} className={i === 0 ? "rounded-2xl border-2 border-[#FBE9E9] p-3" : "border-t border-[#EEF0F3] pt-2.5"}>
+              {i === 0 && <p className="text-[11px] font-extrabold tracking-wide text-[#B5463F] uppercase">La próxima · {relativeDay(fromIso(e.on)).toLowerCase()}</p>}
+              <p className={i === 0 ? "mt-0.5 text-lg font-extrabold" : "text-sm font-extrabold"}>{e.title}</p>
+              <p className="text-[13px] font-semibold text-[#4B5563]">
+                {i > 0 ? `${relativeDay(fromIso(e.on))} · ` : ""}{e.time ?? "Sin hora"}{e.location ? ` · 📍 ${e.location}` : ""}
+              </p>
+              <p className="mt-0.5 text-xs">
+                {e.assigned_to ? <span className="font-bold text-[#2E8F63]">Le lleva {e.assigned_to}</span> : <span className="font-bold text-alert-ink">¿Quién le lleva? Sin asignar</span>}
+              </p>
+            </div>
+          ))
+        )}
+      </Card>
+
+      {/* Lo que hay que hacer */}
+      {others.length > 0 && (
+      <Card className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-extrabold">Otros recados</h2>
+          <Link href="/calendario" className="py-2 text-[13px] font-bold text-mama">+ Apuntar</Link>
+        </div>
+        {(
+          others.map((e) => (
             <div key={e.id + e.on} className="flex items-start gap-3">
               <div className={`mt-0.5 h-9 w-1 shrink-0 rounded ${categoryOf(e.category).dot}`} />
               <div className="min-w-0">
@@ -156,21 +211,9 @@ export function CareToday() {
           ))
         )}
       </Card>
-
-      {meds.length > 0 && (
-        <Card className="flex flex-col gap-1">
-          <h2 className="mb-1 text-base font-extrabold">Medicación</h2>
-          {meds.map((m) => (
-            <Link key={m.id} href={`/ficha?id=${m.child_id}`} className="flex items-center gap-3 border-t border-[#EEF0F3] py-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#C0392B]" />
-              <div className="min-w-0">
-                <p className="text-sm font-bold">{m.title}</p>
-                <p className="text-xs text-muted">{[m.dose, m.schedule, m.times?.length && `🔔 ${m.times.join(", ")}`].filter(Boolean).join(" · ") || "Sin pauta apuntada"}</p>
-              </div>
-            </Link>
-          ))}
-        </Card>
       )}
+
+      <MedsToday meds={meds} />
 
       <ContactsCard compact />
 

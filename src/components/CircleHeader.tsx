@@ -6,7 +6,7 @@ import { useFamily } from "./FamilyProvider";
 import { FamilyList } from "./FamilySwitcher";
 
 /** Cabecera de un círculo: deja claro de quién es lo que estás viendo */
-export function CircleHeader() {
+export function CircleHeader({ compact }: { compact?: boolean } = {}) {
   const { family, children, care, families , selfCare } = useFamily();
   const [open, setOpen] = useState(false);
   const people = children.slice(0, 3);
@@ -22,7 +22,7 @@ export function CircleHeader() {
           <Link href="/ajustes" className="flex h-9 items-center rounded-full bg-white px-3.5 text-[13px] font-bold">Ajustes</Link>
         </div>
       </div>
-      <header className="-mt-1 flex items-center gap-3.5">
+      {!compact && <header className="-mt-1 flex items-center gap-3.5">
         <div className="flex shrink-0">
           {people.length === 0 ? (
             <span className={`flex h-14 w-14 items-center justify-center rounded-full text-2xl ${care ? "bg-[#F1ECFB]" : "bg-mama-soft"}`}>{care ? "🧓" : "👶"}</span>
@@ -38,7 +38,7 @@ export function CircleHeader() {
           <p className="text-xs font-bold tracking-wider text-muted uppercase">{care ? "Cuidado" : "Círculo de"}</p>
           <h1 className="truncate text-[26px] leading-tight font-extrabold tracking-tight">{selfCare ? "Tu cuidado" : care ? children.map((c) => c.name).join(" y ") || family.name : family.name}</h1>
         </div>
-      </header>
+      </header>}
       {open && <FamilyList onClose={() => setOpen(false)} />}
     </>
   );

@@ -122,7 +122,7 @@ export type Pet = {
   keeper: "children" | Guardian;
 };
 
-export type EventCategory = "general" | "medico" | "colegio" | "extraescolar" | "cumple" | "recogida" | "vacaciones";
+export type EventCategory = "general" | "medico" | "dentista" | "colegio" | "extraescolar" | "cumple" | "recogida" | "vacaciones";
 
 export type FamilyEvent = {
   id: string;
@@ -187,7 +187,7 @@ export type CustodyChange = {
 export type Task = {
   id: string;
   family_id: string;
-  kind: "task" | "pack";
+  kind: "task" | "pack" | "homework";
   title: string;
   done: boolean;
   due_date: string | null;
