@@ -154,7 +154,7 @@ function KidsToday() {
         <Card className="flex flex-col gap-3">
           <h2 className="text-base font-extrabold">Empieza por aquí</h2>
           <p className="text-sm text-muted">Añade a tus hijos (y mascotas) para organizar su calendario, fichas y gastos.</p>
-          <Link href={family.key ? "/personas" : "/familia"} className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">
+          <Link href="/" className="flex h-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">
             Añadir hijos
           </Link>
         </Card>

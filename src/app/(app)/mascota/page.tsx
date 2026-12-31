@@ -154,7 +154,7 @@ function Mascota() {
         )}
       </Card>
 
-      {sheet === "edit" && <PetSheet item={pet} onClose={() => setSheet(null)} onDeleted={() => router.replace("/familia")} />}
+      {sheet === "edit" && <PetSheet item={pet} onClose={() => setSheet(null)} onDeleted={() => router.replace("/")} />}
       {(sheet === "vacuna" || sheet === "desparasitacion" || sheet === "medicacion") && (
         <HealthSheet kind={sheet} owner={{ petId: pet.id }} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
       )}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CustodyEditor, type CustodyDraft } from "@/components/CustodyEditor";
 import { useFamily } from "@/components/FamilyProvider";
-import { MyFamiliesCard } from "@/components/MyFamiliesCard";
+import { AccountCard } from "@/components/AccountCard";
 import { NotificationsCard } from "@/components/NotificationsCard";
 import { TurnsEditor, type TurnsDraft } from "@/components/TurnsEditor";
 import { Button, Card, ErrorText, Field, Input, PageHeader } from "@/components/ui";
@@ -79,21 +79,20 @@ export default function AjustesPage() {
       <PageHeader
         title="Ajustes"
         action={
-          <Link href="/familia" className="py-2 text-[13px] font-bold text-mama">
+          <Link href="/hoy" className="py-2 text-[13px] font-bold text-mama">
             Volver
           </Link>
         }
       />
 
+      {/* ---------- Este círculo ---------- */}
+      <h2 className="-mb-1 px-1 text-xs font-extrabold tracking-wider text-muted uppercase">Este círculo · {family.name}</h2>
       <Card className="flex flex-col gap-4">
         {isParent && (
-          <Field label={care ? "Nombre del grupo" : "Nombre de la familia"}>
+          <Field label={care ? "Nombre del grupo" : "Nombre del círculo"}>
             <Input value={familyName} onChange={(e) => setFamilyName(e.target.value)} />
           </Field>
         )}
-        <Field label="Tu nombre">
-          <Input value={myName} onChange={(e) => setMyName(e.target.value)} />
-        </Field>
         <Field label="¿Cómo te llaman aquí? (opcional)">
           <Input value={myLabel} onChange={(e) => setMyLabel(e.target.value)} maxLength={30} placeholder="Ej. Mamá, Abuelo, Tutora" />
         </Field>
@@ -105,26 +104,25 @@ export default function AjustesPage() {
           <TurnsEditor value={turns} onChange={setTurns} people={people} />
         </Card>
       )}
-      {isParent && care && (
-        <Button onClick={save} disabled={busy}>
-          {busy ? "Guardando…" : "Guardar turnos"}
-        </Button>
-      )}
-      {isParent && care && saved && <p className="-mt-2 text-center text-sm font-bold text-pet-ink">✓ Turnos guardados</p>}
-
-      <MyFamiliesCard />
-
-      <NotificationsCard />
 
       {isParent && !care && (
-      <Card className="flex flex-col gap-3">
-        <h2 className="text-base font-extrabold">Custodia y festivos</h2>
-        <CustodyEditor value={draft} onChange={setDraft} />
-        <p className="text-xs text-muted">
-          Para vacaciones o cambios de días concretos, usa «Pedir cambio» en el calendario: no hace falta cambiar el modelo.
-        </p>
-      </Card>
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-base font-extrabold">Custodia y festivos</h2>
+          <CustodyEditor value={draft} onChange={setDraft} />
+          <p className="text-xs text-muted">
+            Para vacaciones o cambios de días concretos, usa «Pedir cambio» en el calendario: no hace falta cambiar el modelo.
+          </p>
+        </Card>
       )}
+
+      <Link href="/informe" className="flex items-center gap-3 rounded-[20px] bg-white p-4">
+        <span className="text-2xl" aria-hidden="true">📄</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-extrabold">Informe en PDF</span>
+          <span className="block text-xs text-muted">Calendario, cambios y gastos entre dos fechas, para un mediador o abogado</span>
+        </span>
+        <span className="text-muted" aria-hidden="true">›</span>
+      </Link>
 
       <ErrorText>{error}</ErrorText>
       {saved && <p className="text-center text-sm font-bold text-pet-ink">✓ Cambios guardados</p>}
@@ -132,10 +130,27 @@ export default function AjustesPage() {
         {busy ? "Guardando…" : "Guardar cambios"}
       </Button>
 
+      {/* ---------- Mi cuenta ---------- */}
+      <h2 className="-mb-1 mt-3 px-1 text-xs font-extrabold tracking-wider text-muted uppercase">Mi cuenta</h2>
+      <Card className="flex flex-col gap-3">
+        <Field label="Tu nombre (en todos tus círculos)">
+          <Input value={myName} onChange={(e) => setMyName(e.target.value)} />
+        </Field>
+        {myName.trim() && myName !== me.display_name && (
+          <Button onClick={save} disabled={busy}>Guardar nombre</Button>
+        )}
+      </Card>
+
+      <NotificationsCard />
+
+      <AccountCard />
+
       <Button variant="secondary" onClick={() => supabase.auth.signOut()}>
         Cerrar sesión
       </Button>
-      <p className="text-center text-xs text-muted">Versión {process.env.NEXT_PUBLIC_APP_VERSION}</p>
+      <p className="text-center text-xs text-muted">
+        <Link href="/privacidad" className="underline">Privacidad</Link> · <Link href="/condiciones" className="underline">Condiciones</Link> · Versión {process.env.NEXT_PUBLIC_APP_VERSION}
+      </p>
     </>
   );
 }

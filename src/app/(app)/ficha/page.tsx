@@ -94,7 +94,6 @@ function Ficha() {
       <div className="flex items-center justify-between">
         <Link href="/hoy" className="py-2 text-[13px] font-bold text-mama">‹ {care ? "Su cuidado" : "Su día"}</Link>
         <div className="flex gap-4">
-          {!care && <Link href={`/agenda?f=${child.family_id}&c=${child.id}`} className="py-2 text-[13px] font-bold text-mama">Su día</Link>}
           <button onClick={() => setSheet("edit")} className="py-2 text-[13px] font-bold text-mama">Editar ficha</button>
         </div>
       </div>
@@ -248,7 +247,7 @@ function Ficha() {
 
       {timesFor && <MedTimesSheet record={timesFor} onClose={() => setTimesFor(null)} onSaved={() => { setTimesFor(null); load(); }} />}
       {sheet === "school" && <SchoolSheet child={child} onClose={() => setSheet(null)} />}
-      {sheet === "edit" && <ChildSheet item={child} onClose={() => setSheet(null)} onDeleted={() => router.replace("/familia")} />}
+      {sheet === "edit" && <ChildSheet item={child} onClose={() => setSheet(null)} onDeleted={() => router.replace("/")} />}
       {(sheet === "vacuna" || sheet === "medicacion") && (
         <HealthSheet kind={sheet} owner={{ childId: child.id }} familyId={family.id} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />
       )}

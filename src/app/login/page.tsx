@@ -14,6 +14,17 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+
+  async function forgot() {
+    setError(null);
+    if (!email.includes("@")) return setError("Escribe tu email arriba y vuelve a pulsar.");
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/nueva-clave` });
+    setBusy(false);
+    if (error) return setError(errorMessage(error));
+    setResetSent(true);
+  }
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -96,6 +107,17 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </Field>
+          {mode === "login" && (
+            resetSent ? (
+              <p className="-mt-2 rounded-xl bg-pet-soft px-3 py-2 text-[13px] font-semibold text-pet-ink">
+                Te hemos enviado un email a {email} con un enlace para poner una contraseña nueva.
+              </p>
+            ) : (
+              <button type="button" onClick={forgot} disabled={busy} className="-mt-2 self-start py-1 text-[13px] font-bold text-mama">
+                ¿Has olvidado tu contraseña?
+              </button>
+            )
+          )}
           <ErrorText>{error}</ErrorText>
           <Button type="submit" disabled={busy || !supabaseReady}>
             {busy ? "Un momento…" : mode === "signup" ? "Crear cuenta" : "Entrar"}

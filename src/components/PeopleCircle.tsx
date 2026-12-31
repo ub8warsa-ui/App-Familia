@@ -998,12 +998,7 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
       <div className="flex flex-col gap-4">
         {itsCircles.map((c) => (
           <div key={c.id} className="flex flex-col gap-2">
-            {c.kind === "kids" && (
-              <Link href={`/agenda?f=${c.id}&c=${c.childId}`} className="flex h-12 items-center justify-center rounded-xl bg-ink text-[15px] font-bold text-white">
-                Ver su día y su semana ›
-              </Link>
-            )}
-            <Button variant={c.kind === "kids" ? "secondary" : "primary"} onClick={() => onCircle(c.id)}>{c.kind === "care" ? "Abrir su cuidado" : "Abrir su círculo"} ›</Button>
+            <Button onClick={() => onCircle(c.id)}>{c.kind === "care" ? "Abrir su cuidado" : "Abrir su día y su semana"} ›</Button>
             {/* Recarga completa a propósito: así la app abre la ficha ya dentro de su círculo */}
             {/* eslint-disable-next-line @next/next/no-location-assign-relative-destination */}
             <button onClick={() => { setActiveFamily(c.id); window.location.assign(`/ficha?id=${c.childId}`); }}
