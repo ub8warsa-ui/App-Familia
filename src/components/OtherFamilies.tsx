@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { guardianOn, nextHandover } from "@/lib/custody";
 import { addDays, relativeDay, today } from "@/lib/dates";
-import { nextTurn, turnOn } from "@/lib/turns";
+import { nextTurn, turnOn , withHelpers } from "@/lib/turns";
 import { supabase } from "@/lib/supabase";
 import type { Child, CustodyChange, Family, Guardian, Member } from "@/lib/types";
 import { useFamily } from "./FamilyProvider";
@@ -36,8 +36,9 @@ export function OtherFamilies() {
         const changes = (chg.data ?? []) as CustodyChange[];
         if (f.kind === "care") {
           // Cuidado de un mayor: de quién es el turno
-          const now = turnOn(f, members, t);
-          const nx = nextTurn(f, members, t);
+          const carers = await withHelpers(f, members);
+          const now = turnOn(f, carers, t);
+          const nx = nextTurn(f, carers, t);
           const who = (uid: string, name: string) => (uid === userId ? "ti" : name);
           return {
             id: f.id,

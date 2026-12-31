@@ -48,6 +48,8 @@ export type Member = {
   label: string | null;
   /** Está por sus relaciones (padre, abuelo…), no añadido a mano */
   auto: boolean;
+  /** Hermano/a que aún no usa la app: entra en los turnos, pero no recibe avisos */
+  noApp?: boolean;
 };
 
 export type TurnChange = {

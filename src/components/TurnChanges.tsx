@@ -14,7 +14,7 @@ const range = (c: TurnChange) => (c.start_date === c.end_date ? short(c.start_da
 
 /** Cambios de turno entre hermanos: pedir, aprobar y ver los próximos */
 export function TurnChanges({ defaultDate }: { defaultDate: string }) {
-  const { family, members, userId, isParent, turnChanges, reload } = useFamily();
+  const { family, carers: members, userId, isParent, turnChanges, reload } = useFamily();
   const [open, setOpen] = useState(false);
   const nameOf = (uid: string) => (uid === userId ? "ti" : members.find((m) => m.user_id === uid)?.display_name ?? "alguien");
   const pending = turnChanges.filter((c) => c.status === "pending");
@@ -93,15 +93,16 @@ export function TurnChanges({ defaultDate }: { defaultDate: string }) {
 }
 
 function TurnChangeSheet({ defaultDate, onClose }: { defaultDate: string; onClose: () => void }) {
-  const { family, members, userId, reload } = useFamily();
-  const others = rotation(family, members).filter((m) => m.user_id !== userId);
+  const { family, carers, userId, reload } = useFamily();
+  const others = rotation(family, carers).filter((m) => m.user_id !== userId);
   const [start, setStart] = useState(defaultDate);
   const [end, setEnd] = useState(defaultDate);
   const [who, setWho] = useState(others[0]?.user_id ?? userId);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const alone = rotation(family, members).length < 2;
+  // Si nadie más usa la app, no hay a quién pedir permiso: queda apuntado
+  const alone = !rotation(family, carers).some((m) => m.user_id !== userId && !m.noApp);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -132,15 +133,15 @@ function TurnChangeSheet({ defaultDate, onClose }: { defaultDate: string; onClos
         </div>
         <Field label="¿Quién cuida esos días?">
           <Select value={who} onChange={(e) => setWho(e.target.value)}>
-            {rotation(family, members).map((m) => (
-              <option key={m.user_id} value={m.user_id}>{m.user_id === userId ? `Yo (${m.display_name})` : m.display_name}</option>
+            {rotation(family, carers).map((m) => (
+              <option key={m.user_id} value={m.user_id}>{m.user_id === userId ? `Yo (${m.display_name})` : m.noApp ? `${m.display_name} (sin app)` : m.display_name}</option>
             ))}
           </Select>
         </Field>
         <Field label="Motivo (opcional)">
           <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej. Viaje de trabajo" />
         </Field>
-        <p className="text-xs text-muted">{alone ? "Como de momento estás solo en los turnos, queda apuntado directamente." : "Tus hermanos recibirán un aviso para decir que sí."}</p>
+        <p className="text-xs text-muted">{alone ? "Como nadie más de los turnos usa la app, queda apuntado directamente." : "Tus hermanos recibirán un aviso para decir que sí."}</p>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={busy}>{busy ? "Enviando…" : "Pedir cambio"}</Button>
       </form>

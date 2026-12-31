@@ -1,5 +1,20 @@
 import { addDays, fromIso, iso } from "./dates";
+import { supabase } from "./supabase";
 import type { Family, Member, TurnChange } from "./types";
+
+/** Los de la app más los hermanos sin app (solo círculos de cuidado), para los turnos */
+export async function withHelpers(family: Pick<Family, "id" | "kind">, members: Member[]): Promise<Member[]> {
+  if (family.kind !== "care") return members;
+  const { data, error } = await supabase.rpc("care_helpers", { fam: family.id });
+  if (error || !data) return members; // sin el 014 todavía: como antes
+  const extra = (data as { id: string; name: string }[])
+    .filter((p) => !members.some((m) => m.user_id === p.id))
+    .map((p): Member => ({
+      family_id: family.id, user_id: p.id, display_name: p.name, role: "cuida", access: "full",
+      notify_prefs: null, related_to: null, label: null, auto: true, noApp: true,
+    }));
+  return [...members, ...extra];
+}
 
 /** Quién entra en los turnos: los que cuidan con acceso completo, en el orden elegido */
 export function rotation(family: Family, members: Member[]): Member[] {

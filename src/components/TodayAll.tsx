@@ -8,7 +8,7 @@ import { guardianOn, nextHandover } from "@/lib/custody";
 import { iso, relativeDay, today } from "@/lib/dates";
 import { fetchOccurrences, isoWeekday, returnLabel } from "@/lib/occurrences";
 import { supabase } from "@/lib/supabase";
-import { turnOn } from "@/lib/turns";
+import { turnOn , withHelpers } from "@/lib/turns";
 import type { Child, CustodyChange, Family, Guardian, Member, TurnChange } from "@/lib/types";
 
 type Line = { time?: string; text: string; who?: string; warn?: boolean };
@@ -55,7 +55,7 @@ export function TodayAll() {
         const care = f.kind === "care";
 
         if (care) {
-          const turn = turnOn(f, members, t, (tch.error ? [] : tch.data ?? []) as TurnChange[]);
+          const turn = turnOn(f, await withHelpers(f, members), t, (tch.error ? [] : tch.data ?? []) as TurnChange[]);
           if (turn) {
             mine = turn.member.user_id === userId;
             status = itsMe ? `Hoy te cuida ${turn.member.display_name}` : mine ? "Hoy le cuidas tú" : `Hoy le cuida ${turn.member.display_name}`;

@@ -7,7 +7,7 @@ import { supabase, supabaseReady } from "@/lib/supabase";
 import { getActiveFamily, setActiveFamily } from "@/lib/activeFamily";
 import { takePendingInvite } from "@/lib/people";
 import { guardianOn } from "@/lib/custody";
-import { turnOn, type Turn } from "@/lib/turns";
+import { turnOn, type Turn , withHelpers } from "@/lib/turns";
 import type { Access, Child, CustodyChange, Family, Guardian, Member, Pet, TurnChange } from "@/lib/types";
 
 type FamilyState = {
@@ -15,6 +15,8 @@ type FamilyState = {
   userId: string;
   family: Family;
   members: Member[];
+  /** Para los turnos de cuidado: los de la app y los hermanos sin app */
+  carers: Member[];
   me: Member;
   /** Nivel de acceso de quien usa la app */
   access: Access;
@@ -115,6 +117,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const labels = { mama: "mamá", papa: "papá" } as const;
     const me = members.find((m) => m.user_id === userId)!;
     const kidRows = (kids.data ?? []) as Child[];
+    const carers = await withHelpers(family, members);
     const personIds = kidRows.map((c) => c.person_id).filter(Boolean) as string[];
     const selfCare =
       family.kind === "care" && personIds.length > 0
@@ -125,6 +128,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       userId,
       family,
       members,
+      carers,
       me,
       access: me.access ?? "full",
       isParent: me.role !== "otro" && (me.access ?? "full") === "full",
@@ -134,7 +138,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       guardian: (d) => (family.kind === "care" ? null : guardianOn(family, changes, d)),
       care: family.kind === "care",
       selfCare,
-      turn: (d) => (family.kind === "care" ? turnOn(family, members, d, turnChanges) : null),
+      turn: (d) => (family.kind === "care" ? turnOn(family, carers, d, turnChanges) : null),
       turnChanges,
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],
       reload: load,

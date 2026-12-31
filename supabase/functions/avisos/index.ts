@@ -58,6 +58,17 @@ async function membersOf(familyId: string): Promise<Member[]> {
   return (data ?? []) as Member[];
 }
 
+// Para los turnos: también los hermanos sin app (no reciben avisos, pero el turno es suyo)
+async function carersOf(f: { id: string; kind: string }, members: Member[]): Promise<Member[]> {
+  if (f.kind !== "care") return members;
+  const { data } = await db.rpc("care_helpers", { fam: f.id });
+  // deno-lint-ignore no-explicit-any
+  const extra = ((data ?? []) as any[])
+    .filter((p) => !members.some((m) => m.user_id === p.id))
+    .map((p) => ({ user_id: p.id, display_name: p.name, role: "cuida", access: "full", noApp: true }) as unknown as Member);
+  return [...members, ...extra];
+}
+
 // Nombre de la familia, para que quien está en varias sepa de cuál es el aviso
 const familyNames = new Map<string, string>();
 async function familyName(familyId: string) {
@@ -295,7 +306,9 @@ async function meds(nowMin = minutesMadrid()) {
     let holder: Member | null = null;
     if (f.kind === "care") {
       const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
-      holder = turnOn(f, members, today, tch ?? []);
+      holder = turnOn(f, await carersOf(f, members), today, tch ?? []);
+      // Si le toca a alguien sin app, avisa a todos los que cuidan
+      if (holder && (holder as { noApp?: boolean }).noApp) holder = null;
     } else {
       const { data: changes } = await db.from("custody_changes").select("*").eq("family_id", f.id).eq("status", "approved");
       const g = guardianOn(f, changes ?? [], today);
@@ -337,8 +350,9 @@ async function daily() {
     // Cuidado de un mayor: ¿mañana cambia el turno?
     if (f.kind === "care") {
       const { data: tch } = await db.from("turn_changes").select("*").eq("family_id", f.id).eq("status", "approved");
-      const now = turnOn(f, members, today, tch ?? []);
-      const next = turnOn(f, members, tomorrow, tch ?? []);
+      const carers = await carersOf(f, members);
+      const now = turnOn(f, carers, today, tch ?? []);
+      const next = turnOn(f, carers, tomorrow, tch ?? []);
       if (now && next && now.user_id !== next.user_id) {
         const { data: kids } = await db.from("children").select("name").eq("family_id", f.id);
         const person = (kids ?? []).map((k) => k.name).join(" y ") || "la persona que cuidáis";

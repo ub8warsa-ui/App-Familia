@@ -31,7 +31,7 @@ const day = (d: Date) => fmt(d, { weekday: "long", day: "numeric", month: "long"
 
 /** Pantalla «Hoy» de un grupo de cuidado de un mayor */
 export function CareToday() {
-  const { family, members, children, userId, access, isParent, turn, nameOf, turnChanges } = useFamily();
+  const { family, children, userId, access, isParent, turn, nameOf, turnChanges , carers } = useFamily();
   const [events, setEvents] = useState<Occurrence[] | null>(null);
   const [meds, setMeds] = useState<HealthRecord[]>([]);
   const [notes, setNotes] = useState<CareNote[]>([]);
@@ -41,13 +41,13 @@ export function CareToday() {
   const t = today();
   const todayKey = iso(t);
   const now = turn(t);
-  const next = nextTurn(family, members, t, turnChanges);
-  const mine = now?.member.user_id === userId ? null : myNextTurn(family, members, userId, t, turnChanges);
+  const next = nextTurn(family, carers, t, turnChanges);
+  const mine = now?.member.user_id === userId ? null : myNextTurn(family, carers, userId, t, turnChanges);
   const pendingTurns = isParent ? turnChanges.filter((c) => c.status === "pending" && c.requested_by !== userId) : [];
-  const people = rotation(family, members);
+  const people = rotation(family, carers);
   const person = children.length === 0 ? "la persona cuidada" : children.map((c) => c.name).join(" y ");
   const canNotes = access === "full" || access === "care";
-  const nameOfUser = (uid: string) => (uid === userId ? "Tú" : members.find((m) => m.user_id === uid)?.display_name ?? "Alguien");
+  const nameOfUser = (uid: string) => (uid === userId ? "Tú" : carers.find((m) => m.user_id === uid)?.display_name ?? "Alguien");
 
   const loadTasks = useCallback(async () => {
     const { data } = await supabase.from("tasks").select("*").eq("family_id", family.id).order("created_at");

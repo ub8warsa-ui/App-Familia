@@ -14,8 +14,8 @@ import { rotation } from "@/lib/turns";
 import { errorMessage, supabase } from "@/lib/supabase";
 
 export default function AjustesPage() {
-  const { family, me, members, userId, reload, isParent, care } = useFamily();
-  const people = rotation(family, members);
+  const { family, me, userId, reload, isParent, care , carers } = useFamily();
+  const people = rotation(family, carers);
   const [turns, setTurns] = useState<TurnsDraft>({ days: family.care_turn_days, order: people.map((p) => p.user_id) });
   const [familyName, setFamilyName] = useState(family.name);
   const [myName, setMyName] = useState(me.display_name);
