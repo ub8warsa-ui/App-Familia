@@ -91,7 +91,7 @@ const items: {
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { access, families, family, userId, isGrandparent } = useFamily();
+  const { access, families, family, userId, isGrandparent , selfCare } = useFamily();
   const [unread, setUnread] = useState(0);
 
   // Mensajes sin leer y numerito del icono
@@ -120,7 +120,7 @@ export function BottomNav() {
     };
   }, [pathname, family.id, userId, access]);
 
-  const circleName = (family.name.split(" y ")[0] ?? family.name).replace(/^Cuidado de /, "");
+  const circleName = selfCare ? "Mi cuidado" : (family.name.split(" y ")[0] ?? family.name).replace(/^Cuidado de /, "");
   const visible = items
     .filter((i) => i.access.includes(access) && (!i.multi || families.length > 1) && (!i.grand || isGrandparent))
     .map((i) => (i.circle ? { ...i, label: circleName.length > 10 ? `${circleName.slice(0, 9)}…` : circleName } : i));

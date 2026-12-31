@@ -27,6 +27,8 @@ type FamilyState = {
   guardian: (d: Date) => Guardian | null;
   /** Familia para cuidar de un mayor (no de hijos) */
   care: boolean;
+  /** Es mi propio círculo de cuidado (la persona cuidada soy yo) */
+  selfCare: boolean;
   /** Turno de cuidado de ese día (solo familias de cuidado) */
   turn: (d: Date) => Turn | null;
   /** Cambios de turno pedidos o aprobados (solo familias de cuidado) */
@@ -112,6 +114,12 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const turnChanges = (tch.error ? [] : tch.data ?? []) as TurnChange[];
     const labels = { mama: "mamá", papa: "papá" } as const;
     const me = members.find((m) => m.user_id === userId)!;
+    const kidRows = (kids.data ?? []) as Child[];
+    const personIds = kidRows.map((c) => c.person_id).filter(Boolean) as string[];
+    const selfCare =
+      family.kind === "care" && personIds.length > 0
+        ? ((await supabase.from("people").select("user_id").in("id", personIds)).data ?? []).some((x) => x.user_id === userId)
+        : false;
     setState({
       session,
       userId,
@@ -125,6 +133,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       changes,
       guardian: (d) => (family.kind === "care" ? null : guardianOn(family, changes, d)),
       care: family.kind === "care",
+      selfCare,
       turn: (d) => (family.kind === "care" ? turnOn(family, members, d, turnChanges) : null),
       turnChanges,
       nameOf: (g) => members.find((m) => m.role === g)?.display_name ?? labels[g],

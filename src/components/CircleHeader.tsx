@@ -7,7 +7,7 @@ import { FamilyList } from "./FamilySwitcher";
 
 /** Cabecera de un círculo: deja claro de quién es lo que estás viendo */
 export function CircleHeader() {
-  const { family, children, care, families } = useFamily();
+  const { family, children, care, families , selfCare } = useFamily();
   const [open, setOpen] = useState(false);
   const people = children.slice(0, 3);
 
@@ -36,7 +36,7 @@ export function CircleHeader() {
         </div>
         <div className="min-w-0">
           <p className="text-xs font-bold tracking-wider text-muted uppercase">{care ? "Cuidado" : "Círculo de"}</p>
-          <h1 className="truncate text-[26px] leading-tight font-extrabold tracking-tight">{care ? children.map((c) => c.name).join(" y ") || family.name : family.name}</h1>
+          <h1 className="truncate text-[26px] leading-tight font-extrabold tracking-tight">{selfCare ? "Tu cuidado" : care ? children.map((c) => c.name).join(" y ") || family.name : family.name}</h1>
         </div>
       </header>
       {open && <FamilyList onClose={() => setOpen(false)} />}

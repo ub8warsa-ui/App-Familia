@@ -36,6 +36,14 @@ export function TodayAll() {
         const f = fam.data as Family | null;
         if (!f) return null;
         const children = (kids.data ?? []) as Child[];
+        // Círculo sin nadie dentro (restos antiguos): no se enseña
+        if (children.length === 0) return null;
+        // ¿Es mi propio círculo de cuidado? (la persona cuidada soy yo)
+        const personIds = children.map((c) => c.person_id).filter(Boolean) as string[];
+        const { data: ppl } = personIds.length
+          ? await supabase.from("people").select("user_id").in("id", personIds)
+          : { data: [] };
+        const itsMe = (ppl ?? []).some((x) => x.user_id === userId);
         const members = (mem.data ?? []) as Member[];
         const nameOf = (g: Guardian) => {
           const m = members.find((x) => x.role === g);
@@ -50,7 +58,7 @@ export function TodayAll() {
           const turn = turnOn(f, members, t, (tch.error ? [] : tch.data ?? []) as TurnChange[]);
           if (turn) {
             mine = turn.member.user_id === userId;
-            status = mine ? "Hoy le cuidas tú" : `Hoy le cuida ${turn.member.display_name}`;
+            status = itsMe ? `Hoy te cuida ${turn.member.display_name}` : mine ? "Hoy le cuidas tú" : `Hoy le cuida ${turn.member.display_name}`;
           }
         } else {
           const changes = (chg.data ?? []) as CustodyChange[];
@@ -84,7 +92,7 @@ export function TodayAll() {
         return {
           id: f.id,
           care,
-          title: care ? children.map((c) => c.name).join(" y ") || f.name : f.name,
+          title: care ? (itsMe ? "Tu cuidado" : children.map((c) => c.name).join(" y ") || f.name) : f.name,
           initials: children.slice(0, 3).map((c) => c.name.trim().charAt(0).toUpperCase()),
           status,
           mine,
