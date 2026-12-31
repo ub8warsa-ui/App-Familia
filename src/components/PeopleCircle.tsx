@@ -939,10 +939,13 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
       .eq("person_id", person.id)
       .then(({ data }) =>
         setItsCircles(
-          (data ?? []).map((x) => {
-            const f = x.families as unknown as { name: string; kind: string } | null;
-            return { id: x.family_id as string, name: f?.name ?? person.name, childId: x.id as string, kind: f?.kind ?? "kids" };
-          }),
+          (data ?? [])
+            .map((x) => {
+              const f = x.families as unknown as { name: string; kind: string } | null;
+              return { id: x.family_id as string, name: f?.name ?? person.name, childId: x.id as string, kind: f?.kind ?? "kids" };
+            })
+            // Un solo botón por círculo (aunque esté apuntado dos veces)
+            .filter((c, i, all) => all.findIndex((o) => o.id === c.id || (o.kind === c.kind && o.name === c.name)) === i),
         ),
       );
   }, [person.id, person.name]);
@@ -1000,7 +1003,7 @@ function PersonSheet({ person, net, onClose, onChanged, onCircle }: { person: Pe
                 Ver su día y su semana ›
               </Link>
             )}
-            <Button variant={c.kind === "kids" ? "secondary" : "primary"} onClick={() => onCircle(c.id)}>Abrir «{c.name}» ›</Button>
+            <Button variant={c.kind === "kids" ? "secondary" : "primary"} onClick={() => onCircle(c.id)}>{c.kind === "care" ? "Abrir su cuidado" : "Abrir su círculo"} ›</Button>
           </div>
         ))}
         {canEdit && (
