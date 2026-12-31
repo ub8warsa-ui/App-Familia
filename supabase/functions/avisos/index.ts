@@ -376,20 +376,22 @@ async function daily() {
     // (incluye las que se repiten cada semana, como las extraescolares)
     const { data: allEvents } = await db
       .from("events")
-      .select("title, time, child_id, date, repeat_weekdays, repeat_until")
+      .select("title, time, child_id, date, repeat_weekdays, repeat_until, repeat_times, exceptions, location")
       .eq("family_id", f.id);
     const wd = ((new Date(`${tomorrow}T12:00:00Z`).getUTCDay() + 6) % 7) + 1; // 1 = lunes … 7 = domingo
     const events = (allEvents ?? [])
       .filter((e) =>
         e.repeat_weekdays?.length
-          ? e.date <= tomorrow && (!e.repeat_until || e.repeat_until >= tomorrow) && e.repeat_weekdays.includes(wd)
+          ? e.date <= tomorrow && (!e.repeat_until || e.repeat_until >= tomorrow) && e.repeat_weekdays.includes(wd) && !e.exceptions?.[tomorrow]?.cancel
           : e.date === tomorrow,
       )
+      // Horario propio de ese día de la semana, o el cambio de ese día concreto
+      .map((e) => ({ ...e, time: e.exceptions?.[tomorrow]?.time ?? e.repeat_times?.[String(wd)]?.time ?? e.time }))
       .sort((x, y) => (x.time ?? "").localeCompare(y.time ?? ""));
     if (events.length > 0) {
       const { data: kids } = await db.from("children").select("id, name").eq("family_id", f.id);
       const kid = (id: string | null) => kids?.find((k) => k.id === id)?.name;
-      const lines = events.slice(0, 4).map((e) => `${e.time ? `${e.time} ` : ""}${e.title}${kid(e.child_id) ? ` (${kid(e.child_id)})` : ""}`);
+      const lines = events.slice(0, 4).map((e) => `${e.time ? `${e.time} ` : ""}${e.title}${kid(e.child_id) ? ` (${kid(e.child_id)})` : ""}${e.location ? ` · ${e.location}` : ""}`);
       sent += await sendTo(f.id, people, "reminders", {
         title: events.length === 1 ? "Mañana tenéis…" : `Mañana: ${events.length} cosas`,
         body: lines.join(" · ") + (events.length > 4 ? " …" : ""),

@@ -75,7 +75,7 @@ export function TodayAll() {
           const kid = children.length > 1 ? children.find((c) => c.id === e.child_id)?.name : undefined;
           lines.push({
             time: e.time ?? undefined,
-            text: `${kid ? `${kid}: ` : ""}${e.title}`,
+            text: `${kid ? `${kid}: ` : ""}${e.title}${e.location ? ` · ${e.location}` : ""}`,
             who: who ? who + after : care ? "¿quién le acompaña?" : undefined,
             warn: care && !e.assigned_to,
           });

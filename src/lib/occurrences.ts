@@ -16,7 +16,22 @@ export function expand(events: FamilyEvent[], from: string, to: string): Occurre
     const start = e.date > from ? e.date : from;
     const end = e.repeat_until && e.repeat_until < to ? e.repeat_until : to;
     for (let d = fromIso(start); iso(d) <= end; d = addDays(d, 1)) {
-      if (e.repeat_weekdays.includes(isoWeekday(d))) out.push({ ...e, on: iso(d) });
+      const wd = isoWeekday(d);
+      if (!e.repeat_weekdays.includes(wd)) continue;
+      const day = iso(d);
+      const ex = e.exceptions?.[day];
+      if (ex?.cancel) continue;
+      // Cada día puede tener su horario, y un día concreto puede cambiar
+      const slot = e.repeat_times?.[String(wd)];
+      out.push({
+        ...e,
+        on: day,
+        time: ex?.time ?? slot?.time ?? e.time,
+        end_time: ex?.end ?? slot?.end ?? e.end_time,
+        location: ex?.location ?? e.location ?? null,
+        notes: ex?.note ?? e.notes,
+        changed: ex,
+      });
     }
   }
   return out.sort((a, b) => (a.on + (a.time ?? "")).localeCompare(b.on + (b.time ?? "")));

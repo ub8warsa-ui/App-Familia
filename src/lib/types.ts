@@ -138,10 +138,18 @@ export type FamilyEvent = {
   return_to: string | null;
   repeat_weekdays: number[] | null;
   repeat_until: string | null;
+  /** Horario propio de cada día de la semana (1 = lunes) */
+  repeat_times?: Record<string, { time?: string | null; end?: string | null }> | null;
+  location?: string | null;
+  /** Cambios de un solo día: cancelado, otra hora, otro sitio… */
+  exceptions?: Record<string, EventException> | null;
+  source_uid?: string | null;
 };
 
+export type EventException = { cancel?: boolean; time?: string | null; end?: string | null; location?: string | null; note?: string | null };
+
 /** Un evento en un día concreto (los que se repiten aparecen una vez por día) */
-export type Occurrence = FamilyEvent & { on: string };
+export type Occurrence = FamilyEvent & { on: string; changed?: EventException };
 
 export type Expense = {
   id: string;
