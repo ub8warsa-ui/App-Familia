@@ -15,7 +15,7 @@ function seasonEnd(from: string) {
   return `${m >= 7 ? y + 1 : y}-06-30`;
 }
 
-type DayTimes = Record<string, { time: string; end: string }>;
+type DayTimes = Record<string, { time: string; end: string; lleva: string; recoge: string }>;
 
 /** Nuevo evento, o editar uno (toda la serie si se repite) */
 export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDate: string; event?: FamilyEvent; onClose: () => void; onSaved: (date: string) => void }) {
@@ -38,7 +38,7 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
   // Horario propio de cada día (si no se pone, vale el de arriba)
   const [perDay, setPerDay] = useState(Boolean(event?.repeat_times && Object.keys(event.repeat_times).length));
   const [dayTimes, setDayTimes] = useState<DayTimes>(() =>
-    Object.fromEntries(Object.entries(event?.repeat_times ?? {}).map(([k, v]) => [k, { time: v.time ?? "", end: v.end ?? "" }])),
+    Object.fromEntries(Object.entries(event?.repeat_times ?? {}).map(([k, v]) => [k, { time: v.time ?? "", end: v.end ?? "", lleva: v.lleva ?? "", recoge: v.recoge ?? "" }])),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +50,9 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
       return on ? r.filter((x) => x !== n) : [...r, n].sort();
     });
   }
-  const setDay = (n: number, k: "time" | "end", v: string) =>
-    setDayTimes((d) => ({ ...d, [n]: { time: d[n]?.time ?? time, end: d[n]?.end ?? endTime, [k]: v } }));
+  const setDay = (n: number, k: "time" | "end" | "lleva" | "recoge", v: string) =>
+    setDayTimes((d) => ({ ...d, [n]: { time: d[n]?.time ?? time, end: d[n]?.end ?? endTime, lleva: d[n]?.lleva ?? assignedTo, recoge: d[n]?.recoge ?? pickupBy, [k]: v } }));
+  const perDayPeople = perDay && repeat.length > 1 && !care;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -59,7 +60,12 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
     setError(null);
     const repeating = repeat.length > 0;
     const times = repeating && perDay
-      ? Object.fromEntries(repeat.map((n) => [String(n), { time: dayTimes[n]?.time || time || null, end: dayTimes[n]?.end || endTime || null }]))
+      ? Object.fromEntries(repeat.map((n) => [String(n), {
+          time: dayTimes[n]?.time || time || null,
+          end: dayTimes[n]?.end || endTime || null,
+          lleva: care ? null : (dayTimes[n]?.lleva ?? assignedTo).trim() || null,
+          recoge: care ? null : (dayTimes[n]?.recoge ?? pickupBy).trim() || null,
+        }]))
       : null;
     const row = {
       family_id: family.id,
@@ -124,7 +130,7 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
               );
             })}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Field label={repeat.length ? "Empieza el" : "Día"}>
               <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
@@ -137,22 +143,33 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
           {repeat.length > 1 && (
             <label className="flex min-h-11 items-center gap-3">
               <input type="checkbox" checked={perDay} onChange={(e) => setPerDay(e.target.checked)} className="h-5 w-5 accent-ink" />
-              <span className="text-sm font-bold">Cada día tiene su horario</span>
+              <span className="text-sm font-bold">{care ? "Cada día tiene su horario" : "Cada día tiene su horario y quién lleva y recoge"}</span>
             </label>
           )}
           {repeat.length > 1 && perDay ? (
             <div className="flex flex-col gap-2">
               {repeat.map((n) => (
-                <div key={n} className="grid grid-cols-[84px_1fr_1fr] items-center gap-2">
-                  <span className="text-sm font-bold">{WEEKDAYS[n - 1].long}</span>
-                  <Input type="time" aria-label={`${WEEKDAYS[n - 1].long}: empieza`} value={dayTimes[n]?.time ?? time} onChange={(e) => setDay(n, "time", e.target.value)} />
-                  <Input type="time" aria-label={`${WEEKDAYS[n - 1].long}: termina`} value={dayTimes[n]?.end ?? endTime} onChange={(e) => setDay(n, "end", e.target.value)} />
+                <div key={n} className="flex flex-col gap-2 rounded-2xl bg-bg p-3">
+                  <div className="grid grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                    <span className="text-sm font-extrabold">{WEEKDAYS[n - 1].long}</span>
+                    <Input type="time" aria-label={`${WEEKDAYS[n - 1].long}: empieza`} value={dayTimes[n]?.time ?? time} onChange={(e) => setDay(n, "time", e.target.value)} />
+                    <Input type="time" aria-label={`${WEEKDAYS[n - 1].long}: termina`} value={dayTimes[n]?.end ?? endTime} onChange={(e) => setDay(n, "end", e.target.value)} />
+                  </div>
+                  {!care && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input aria-label={`${WEEKDAYS[n - 1].long}: quién lo lleva`} placeholder="Lleva…" value={dayTimes[n]?.lleva ?? assignedTo} onChange={(e) => setDay(n, "lleva", e.target.value)} list="quien" />
+                      <Input aria-label={`${WEEKDAYS[n - 1].long}: quién lo recoge`} placeholder="Recoge…" value={dayTimes[n]?.recoge ?? pickupBy} onChange={(e) => setDay(n, "recoge", e.target.value)} list="quien" />
+                    </div>
+                  )}
                 </div>
               ))}
+              <datalist id="quien">
+                {members.map((m) => <option key={m.user_id} value={m.display_name} />)}
+              </datalist>
               <p className="text-xs text-muted">Para los partidos (cada sábado a una hora y en un sitio), mejor apúntalos uno a uno, o impórtalos del club.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Field label="Empieza (opcional)"><Input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
               <Field label="Termina (opcional)"><Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></Field>
             </div>
@@ -179,14 +196,14 @@ export function EventSheet({ defaultDate, event, onClose, onSaved }: { defaultDa
           </fieldset>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3">
+            {!perDayPeople && <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Field label={category === "recogida" ? "¿Quién recoge?" : "¿Quién lo lleva?"}>
                 <Input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} placeholder="Ej. Papá, abuela…" />
               </Field>
               <Field label={category === "recogida" ? "¿Quién lo entrega?" : "¿Quién lo recoge?"}>
                 <Input value={pickupBy} onChange={(e) => setPickupBy(e.target.value)} placeholder="Ej. Mamá" />
               </Field>
-            </div>
+            </div>}
             <Field label="Después, ¿adónde vuelve?">
               <Select value={returnTo} onChange={(e) => setReturnTo(e.target.value)}>
                 <option value="">Sin indicar</option>
@@ -219,6 +236,8 @@ export function OccurrenceSheet({ occ, onClose, onChanged, onEditSeries }: { occ
   const [end, setEnd] = useState(occ.end_time ?? "");
   const [location, setLocation] = useState(occ.location ?? "");
   const [note, setNote] = useState(occ.changed?.note ?? "");
+  const [lleva, setLleva] = useState(occ.assigned_to ?? "");
+  const [recoge, setRecoge] = useState(occ.pickup_by ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const day = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${occ.on}T12:00:00`));
@@ -252,6 +271,11 @@ export function OccurrenceSheet({ occ, onClose, onChanged, onEditSeries }: { occ
           {occ.time ? ` · ${occ.time}${occ.end_time ? `–${occ.end_time}` : ""}` : ""}
           {occ.location ? ` · ${occ.location}` : ""}
         </p>
+        {(occ.assigned_to || occ.pickup_by) && (
+          <p className="-mt-2 text-sm text-muted">
+            {[occ.assigned_to && `Lleva: ${occ.assigned_to}`, occ.pickup_by && `Recoge: ${occ.pickup_by}`].filter(Boolean).join(" · ")}
+          </p>
+        )}
         {mode === "menu" ? (
           <>
             {repeating && (
@@ -265,13 +289,17 @@ export function OccurrenceSheet({ occ, onClose, onChanged, onEditSeries }: { occ
             <Button variant="danger" disabled={busy} onClick={removeAll}>{repeating ? "Borrar toda la serie" : "Borrar"}</Button>
           </>
         ) : (
-          <form onSubmit={(e) => { e.preventDefault(); setException({ time: time || null, end: end || null, location: location.trim() || null, note: note.trim() || null }); }} className="flex flex-col gap-3">
+          <form onSubmit={(e) => { e.preventDefault(); setException({ time: time || null, end: end || null, location: location.trim() || null, note: note.trim() || null, lleva: lleva.trim() || null, recoge: recoge.trim() || null }); }} className="flex flex-col gap-3">
             <p className="text-sm font-bold">Solo el {day}:</p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Field label="Empieza"><Input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
               <Field label="Termina"><Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
             </div>
             <Field label="¿Dónde?"><Input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={200} placeholder="Ej. Pabellón del colegio" /></Field>
+            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+              <Field label="Lo lleva"><Input value={lleva} onChange={(e) => setLleva(e.target.value)} placeholder="Ej. Papá" /></Field>
+              <Field label="Lo recoge"><Input value={recoge} onChange={(e) => setRecoge(e.target.value)} placeholder="Ej. Mamá" /></Field>
+            </div>
             <Field label="Nota"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. entreno cambiado por partido" /></Field>
             <Button type="submit" disabled={busy}>Guardar este día</Button>
             <Button type="button" variant="secondary" onClick={() => setMode("menu")}>Volver</Button>

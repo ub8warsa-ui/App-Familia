@@ -29,6 +29,8 @@ export function expand(events: FamilyEvent[], from: string, to: string): Occurre
         time: ex?.time ?? slot?.time ?? e.time,
         end_time: ex?.end ?? slot?.end ?? e.end_time,
         location: ex?.location ?? e.location ?? null,
+        assigned_to: ex?.lleva ?? slot?.lleva ?? e.assigned_to,
+        pickup_by: ex?.recoge ?? slot?.recoge ?? e.pickup_by,
         notes: ex?.note ?? e.notes,
         changed: ex,
       });

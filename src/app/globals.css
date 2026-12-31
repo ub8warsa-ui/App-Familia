@@ -29,3 +29,16 @@ body {
 @media print {
   body { background: white; }
 }
+
+/* iPhone: las casillas de fecha y hora no se salen de su sitio */
+input[type="date"],
+input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  display: block;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value {
+  text-align: left;
+}
