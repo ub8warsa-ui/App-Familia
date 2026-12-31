@@ -100,7 +100,7 @@ function Agenda() {
         categoryOf(o.category).label,
         o.assigned_to && `${o.category === "recogida" ? "Recoge" : "Lleva"}: ${o.assigned_to}`,
         o.pickup_by && `${o.category === "recogida" ? "Entrega" : "Recoge"}: ${o.pickup_by}`,
-        o.location && `📍 ${o.location}`,
+        o.location ? `📍 ${o.location}` : null,
         o.return_to && `Después vuelve ${returnLabel(o.return_to, nameOf)}`,
         o.notes,
       ],
