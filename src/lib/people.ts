@@ -84,7 +84,10 @@ export function describe(net: Network) {
   // Otras personas (niñera, tía…) de mis hijos o de mis padres
   const around = new Set([...(me ? [me] : []), ...myChildren, ...myParents]);
   const others = rel.filter((r) => r.kind === "other" && around.has(r.b));
-  return { parentsOf, childrenOf, myChildren, myParents, partners, siblings: [...siblingIds], grandchildren, others };
+  // Hijos de mi pareja (o expareja) que no son míos
+  const stepKidsOf = (partnerId: string) => childrenOf(partnerId).filter((c) => !myChildren.includes(c) && c !== me);
+  const stepKids = partners.flatMap((x) => stepKidsOf(x.id));
+  return { parentsOf, childrenOf, myChildren, myParents, partners, siblings: [...siblingIds], grandchildren, others, stepKidsOf, stepKids };
 }
 
 /** Enlace de invitación para compartir */

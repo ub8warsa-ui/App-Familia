@@ -185,6 +185,8 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
   add(d.siblings, "sibling", "sibling", "Hermanos");
   add(d.myChildren, "child", "child", "Hijos");
   add(d.partners.map((x) => x.id), "partner", "partner", "Pareja");
+  // Hijos de tu pareja, junto a ella
+  d.stepKids.forEach((id) => slots.push({ group: "child", id }));
   const n = slots.length;
   const step = 360 / n;
   // Separación mínima entre vecinos (círculo + su nombre debajo): si no cabe, el anillo crece
@@ -206,8 +208,9 @@ function CircleDiagram({ net, onOpen, onAdd }: { net: Network; onOpen: (p: Perso
       slot.group === "parent" ? cap(wordOf(p.id, me.id) ?? "Padre/madre")
       : slot.group === "partner" ? (partnerStatus(p.id) === "separated" ? "Expareja" : "Pareja")
       : slot.group === "sibling" ? "Hermano/a"
+      : d.stepKids.includes(p.id) ? `Hijo/a de ${P(d.parentsOf(p.id).find((x) => d.partners.some((y) => y.id === x)) ?? "")?.name ?? "tu pareja"}`
       : childSub(p);
-    nodes.push({ key: `${slot.group}-${p.id}`, person: p, group: slot.group, r: NODE * k, ...pos, sub, dashed: slot.group === "partner" && partnerStatus(p.id) === "separated" });
+    nodes.push({ key: `${slot.group}-${p.id}`, person: p, group: slot.group, r: NODE * k, ...pos, sub, dashed: (slot.group === "partner" && partnerStatus(p.id) === "separated") || d.stepKids.includes(p.id) });
   });
   // Nietos: por fuera, en la dirección de su padre o madre
   for (const c of d.myChildren) {
@@ -457,7 +460,7 @@ function BranchesView({ net, onOpen }: { net: Network; onOpen: (p: Person) => vo
   const sidePartners = d.partners.length <= 1 && d.grandchildren.length > 0 ? d.partners.map((x) => x.id) : [];
 
   // Ramas: cada pareja (o el otro progenitor) con sus hijos debajo; los que son solo tuyos, aparte
-  type Branch = { key: string; head: Person | null; sub: string; dashed: boolean; kids: Person[]; tone?: "child" };
+  type Branch = { key: string; head: Person | null; sub: string; dashed: boolean; kids: Person[]; tone?: "child"; steps?: Person[] };
   const branches: Branch[] = [];
   const byKey = new Map<string, Branch>();
   // Con nietos y como mucho una pareja: una columna por hijo, con sus hijos (tus nietos) debajo
@@ -472,7 +475,8 @@ function BranchesView({ net, onOpen }: { net: Network; onOpen: (p: Person) => vo
   for (const { id, rel } of generations ? [] : d.partners) {
     const p = P(id);
     if (!p) continue;
-    const b = { key: id, head: p, sub: rel.status === "separated" ? "Expareja" : "Pareja", dashed: rel.status === "separated", kids: [] };
+    const steps = d.stepKidsOf(id).map((s) => P(s)).filter(Boolean) as Person[];
+    const b = { key: id, head: p, sub: rel.status === "separated" ? "Expareja" : "Pareja", dashed: rel.status === "separated", kids: [], steps };
     branches.push(b);
     byKey.set(id, b);
   }
@@ -593,9 +597,16 @@ function BranchesView({ net, onOpen }: { net: Network; onOpen: (p: Person) => vo
                         })}
                       </div>
                     ))
-                  ) : (
+                  ) : !b.steps?.length ? (
                     <p className="mt-2 w-[100px] text-center text-xs text-muted">{b.tone ? "Sin hijos" : "Sin hijos en común"}</p>
-                  )}
+                  ) : null}
+                  {/* Hijos solo de tu pareja: con línea de puntos, porque no son tuyos */}
+                  {b.steps?.map((k) => (
+                    <div key={k.id} className="flex flex-col items-center">
+                      <span className="h-4 w-0 border-l-2 border-dashed border-[#E4E7EC]" aria-hidden="true" />
+                      <Bubble p={k} tone="child" size={46} sub={`Hijo/a de ${b.head?.name ?? ""}`} dashed onOpen={onOpen} />
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
@@ -625,9 +636,10 @@ function SiblingPill({ p, onOpen, partner }: { p: Person; onOpen: (p: Person) =>
   );
 }
 
-type AddKind = "child" | "partner" | "parent" | "sibling" | "other";
+type AddKind = "child" | "stepchild" | "partner" | "parent" | "sibling" | "other";
 const ADD_OPTIONS: { kind: AddKind; icon: string; title: string; help: string }[] = [
   { kind: "child", icon: "👶", title: "Un hijo o hija", help: "Su calendario, colegio, salud…" },
+  { kind: "stepchild", icon: "🧒", title: "Un hijo o hija de mi pareja", help: "No es tuyo, pero lo compartís con su otro padre o madre" },
   { kind: "partner", icon: "💑", title: "Mi pareja o expareja", help: "Para compartir a los hijos" },
   { kind: "parent", icon: "🧓", title: "Mi padre o mi madre", help: "Abuelos de tus hijos, o para cuidarle" },
   { kind: "sibling", icon: "🧑‍🤝‍🧑", title: "Un hermano o hermana", help: "Para turnaros cuidando a vuestros padres" },
@@ -651,6 +663,10 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
   const [myWord, setMyWord] = useState("papá");
   const [word, setWord] = useState(kind === "parent" ? "papá" : "mamá");
   const [otherParent, setOtherParent] = useState<string>(d.partners[0]?.id ?? "new");
+  const [ofPartner, setOfPartner] = useState<string>(d.partners.find((x) => x.rel.status !== "separated")?.id ?? d.partners[0]?.id ?? "");
+  const [partnerWord, setPartnerWord] = useState("mamá");
+  const [exName, setExName] = useState("");
+  const [myLabel, setMyLabel] = useState("");
   const [newOther, setNewOther] = useState("");
   const [together, setTogether] = useState(true);
   const [needsCare, setNeedsCare] = useState(false);
@@ -685,6 +701,20 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
           await rel("partner", me.id, other, { p_status: "together" });
         }
         if (other && other !== "new" && other !== "none") await rel("parent", other, child, { p_word: myWord === "papá" ? "mamá" : "papá" });
+      } else if (kind === "stepchild") {
+        if (!ofPartner) throw new Error("Primero añade a tu pareja.");
+        const child = await rpc("create_person", { p_name: name, p_birthdate: birthdate || null, p_is_child: true });
+        try {
+          await rel("parent", ofPartner, child, { p_word: partnerWord });
+        } catch {
+          const pn = net.people.get(ofPartner)?.name ?? "tu pareja";
+          throw new Error(`${pn} ya usa la app: que añada a su hijo desde su móvil y te apunte a ti como «Otra persona». Así lo decide ella.`);
+        }
+        if (exName.trim()) {
+          const ex = await rpc("create_person", { p_name: exName, p_birthdate: null, p_is_child: false });
+          await rel("parent", ex, child, { p_word: partnerWord === "mamá" ? "papá" : "mamá" });
+        }
+        await rel("other", me.id, child, { p_label: myLabel.trim() || `Pareja de ${partnerWord}`, p_access: access });
       } else if (kind === "partner") {
         const p = await rpc("create_person", { p_name: name, p_birthdate: null, p_is_child: false });
         await rel("partner", me.id, p, { p_status: together ? "together" : "separated" });
@@ -717,6 +747,7 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
 
   const titles: Record<AddKind, string> = {
     child: "Añadir un hijo o hija",
+    stepchild: "Hijo o hija de tu pareja",
     partner: "Añadir pareja o expareja",
     parent: "Añadir a tu padre o madre",
     sibling: "Añadir un hermano o hermana",
@@ -729,7 +760,7 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
       <form onSubmit={save} className="flex flex-col gap-4">
         <Field label="Nombre">
           <Input required autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60}
-            placeholder={kind === "child" ? "Ej. Valentina" : kind === "parent" ? "Ej. Aldo" : kind === "other" ? "Ej. Rosa" : "Ej. Irene"} />
+            placeholder={kind === "child" || kind === "stepchild" ? "Ej. Leo" : kind === "parent" ? "Ej. Aldo" : kind === "other" ? "Ej. Rosa" : "Ej. Irene"} />
         </Field>
 
         {kind === "child" && (
@@ -758,6 +789,46 @@ function AddSheet({ kind, net, onClose, onSaved }: { kind: AddKind; net: Network
             )}
             <p className="-mt-2 text-xs text-muted">Después podrás invitar a su otro progenitor para que lo vea todo contigo.</p>
           </>
+        )}
+
+        {kind === "stepchild" && (
+          d.partners.length === 0 ? (
+            <p className="-mt-2 text-sm text-muted">Primero añade a tu pareja; luego podrás añadir a sus hijos.</p>
+          ) : (
+            <>
+              <Field label="Fecha de nacimiento (opcional)">
+                <Input type="date" value={birthdate} onChange={(e) => setBirthdate(e.target.value)} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+                <Field label="Es hijo/a de">
+                  <Select value={ofPartner} onChange={(e) => setOfPartner(e.target.value)}>
+                    {d.partners.map(({ id }) => <option key={id} value={id}>{net.people.get(id)?.name}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Que es su…">
+                  <Select value={partnerWord} onChange={(e) => setPartnerWord(e.target.value)}>
+                    {WORDS_PARENT.map((w) => <option key={w} value={w}>{w}</option>)}
+                  </Select>
+                </Field>
+              </div>
+              <Field label={`Su ${partnerWord === "mamá" ? "padre" : "madre"} (opcional)`}>
+                <Input value={exName} onChange={(e) => setExName(e.target.value)} maxLength={60} placeholder="Ej. Marco" />
+              </Field>
+              <Field label="Tú eres para él/ella…">
+                <Input value={myLabel} onChange={(e) => setMyLabel(e.target.value)} maxLength={30} placeholder={`Pareja de ${partnerWord}`} />
+              </Field>
+              <Field label="¿Qué puedes ver tú?">
+                <Select value={access} onChange={(e) => setAccess(e.target.value as typeof access)}>
+                  <option value="full">Todo, como en casa</option>
+                  <option value="care">Calendario, salud y diario</option>
+                  <option value="calendar">Solo el calendario</option>
+                </Select>
+              </Field>
+              <p className="-mt-2 text-xs text-muted">
+                La custodia y los gastos son entre {net.people.get(ofPartner)?.name ?? "tu pareja"} y {exName.trim() || "su otro progenitor"}. Tú lo ves en tu calendario y puedes llevarle o recogerle.
+              </p>
+            </>
+          )
         )}
 
         {kind === "partner" && (
