@@ -27,7 +27,8 @@ export default function FichaPage() {
 const shortDate = (s: string | null) => (s ? fmt(fromIso(s), { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function Ficha() {
-  const id = useSearchParams().get("id");
+  const params = useSearchParams();
+  const id = params.get("id");
   const router = useRouter();
   const { family, children, care } = useFamily();
   const child = children.find((c) => c.id === id);
@@ -35,7 +36,8 @@ function Ficha() {
   const [docs, setDocs] = useState<DocumentRow[]>([]);
   const [events, setEvents] = useState<Occurrence[]>([]);
   const [timesFor, setTimesFor] = useState<HealthRecord | null>(null);
-  const [sheet, setSheet] = useState<"edit" | "vacuna" | "medicacion" | "doc" | "school" | null>(null);
+  // Desde «+ Medicación» se abre directamente el formulario
+  const [sheet, setSheet] = useState<"edit" | "vacuna" | "medicacion" | "doc" | "school" | null>(params.get("nueva") === "medicacion" ? "medicacion" : null);
 
   const load = useCallback(async () => {
     if (!id) return;

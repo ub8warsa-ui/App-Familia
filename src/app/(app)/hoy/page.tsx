@@ -200,7 +200,7 @@ function KidsToday() {
         </Card>
       )}
 
-      <MedsToday meds={meds} owner={children.length > 1 || pets.length ? ownerName : undefined} />
+      <MedsToday meds={meds} owner={children.length > 1 || pets.length ? ownerName : undefined} add={children.map((c) => ({ id: c.id, name: c.name }))} />
 
       <section id="deberes" className="flex scroll-mt-4 flex-col rounded-[20px] bg-white p-4">
         <h2 className="mb-2 text-base font-extrabold">📚 Deberes</h2>

@@ -213,7 +213,7 @@ export function CareToday() {
       </Card>
       )}
 
-      <MedsToday meds={meds} />
+      <MedsToday meds={meds} add={children.map((c) => ({ id: c.id, name: c.name }))} />
 
       <ContactsCard compact />
 

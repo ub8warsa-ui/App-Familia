@@ -11,7 +11,7 @@ import { Card } from "./ui";
 type Log = { id: string; record_id: string; slot: string; done_by: string; done_at: string };
 
 /** Medicación de hoy, hora a hora: la que toca ahora resaltada y un botón «Hecho» */
-export function MedsToday({ meds, owner }: { meds: HealthRecord[]; owner?: (m: HealthRecord) => string | undefined }) {
+export function MedsToday({ meds, owner, add }: { meds: HealthRecord[]; owner?: (m: HealthRecord) => string | undefined; add?: { id: string; name: string }[] }) {
   const { family, members, carers, userId, access } = useFamily();
   const [log, setLog] = useState<Log[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -43,13 +43,15 @@ export function MedsToday({ meds, owner }: { meds: HealthRecord[]; owner?: (m: H
     load();
   }
 
-  if (rows.length === 0) return null;
+  const canAdd = canMark && add && add.length > 0;
+  if (rows.length === 0 && !canAdd) return null;
   return (
     <Card className="flex flex-col">
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1 flex items-center justify-between gap-2">
         <h2 className="text-base font-extrabold">💊 Medicación de hoy</h2>
         {rows.some((r) => r.slot) && <span className="text-xs font-extrabold text-[#2E8F63]">{doneCount} de {rows.length}</span>}
       </div>
+      {rows.length === 0 && <p className="text-sm text-muted">No hay medicación apuntada. Apúntala con sus horas y la app avisará a quien le toque.</p>}
       {rows.map((r, i) => {
         const isNext = i === nextIdx;
         const late = !r.done && r.slot && r.slot < addMin(hhmm, -60);
@@ -76,6 +78,15 @@ export function MedsToday({ meds, owner }: { meds: HealthRecord[]; owner?: (m: H
           </div>
         );
       })}
+      {canAdd && (
+        <div className="mt-2 flex flex-wrap gap-2 border-t border-[#EEF0F3] pt-3">
+          {add!.map((c) => (
+            <Link key={c.id} href={`/ficha?id=${c.id}&nueva=medicacion`} className="flex h-10 items-center rounded-full bg-bg px-4 text-[13px] font-bold">
+              + Medicación{add!.length > 1 ? ` de ${c.name}` : ""}
+            </Link>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }
